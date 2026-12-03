@@ -5,8 +5,7 @@
 1. One branch per issue, named `<issue number>-<short-name>` (for example `2-storage-occ`).
 2. Every PR references its issue in the description (`Closes #n`).
 3. Every PR needs one review from another member before merge.
-4. CI must be green before merge: `go vet ./...` and `go test -race ./...`.
-5. Run the same two commands locally before pushing.
+4. There is no CI. Before asking for review, run `go vet ./...` and `go test -race ./...` locally; both must pass. The reviewer runs them again before approving.
 
 ## The contract
 

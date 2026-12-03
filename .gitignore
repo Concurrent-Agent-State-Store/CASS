@@ -1,0 +1,18 @@
+# Binaries
+/bin/
+*.exe
+*.test
+*.out
+
+# Stray run artifacts at the repo root (results/ is committed)
+/history-*.jsonl
+/run-*.json
+/data/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets
+.env

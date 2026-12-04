@@ -28,7 +28,7 @@ Every component (storage node, mock server, client library, workload generator, 
 - **Renewing an expired lease** answers `expired`, even if nobody else has acquired the key since.
 - **Release with a wrong, stale or expired `leaseId`** answers `expired` and never touches the current holder's lease.
 - **Reads never need a lease.** `GET` works the same under every strategy.
-- **Request bodies are strict.** A body must be exactly one JSON object. Unknown fields, a missing or `null` required field, or extra data after the object get HTTP 400. Required fields: `value` and `requestId` on every commit, plus `expectedVersion` on `commit-occ`, plus `leaseId` and `fencingGeneration` on `commit-locked`. `requestId` must not be empty. Lease calls may send an empty body; `ttlMs` is their only field. This turns client bugs (a typo in a field name, a forgotten `expectedVersion`) into loud failures instead of silent writes.
+- **Request bodies are strict.** A body must be exactly one JSON object. Field names are case-sensitive and must match exactly (`Value` is an unknown field, not `value`). Unknown fields, a field that appears twice, a missing or `null` required field, or extra data after the object get HTTP 400. Required fields: `value` and `requestId` on every commit, plus `expectedVersion` on `commit-occ`, plus `leaseId` and `fencingGeneration` on `commit-locked`. `requestId` must not be empty. Lease calls may send an empty body; `ttlMs` is their only field. This turns client bugs (a typo in a field name, a forgotten `expectedVersion`) into loud failures instead of silent writes.
 - **`leaseId`** is an opaque string that uses only key-safe characters, so it can sit in a URL path unencoded.
 - **`fencingGeneration`** is a JSON number holding a `uint64`. Go and Python handle it exactly. JavaScript loses precision above 2^53, which only happens after 2^21 node restarts.
 
@@ -57,7 +57,7 @@ All clients must follow this table.
 | Status | Meaning | Client treats it as |
 |---|---|---|
 | 200 | Any business outcome; read `result` | That result |
-| 400 | Malformed request, invalid key, or reused `requestId` with a different request. Body: `{"error": "..."}` | Bug, fail loudly |
+| 400 | Malformed request, invalid key, non-canonical path (`//`, `.` or `..` segments, a trailing `/`; servers answer 400 instead of redirecting to another key), or reused `requestId` with a different request. Body: `{"error": "..."}` | Bug, fail loudly |
 | 421 | Key owned by another node. The `X-Owner` header holds the owner's address | Resend to that node |
 | Other 4xx (404, 405) | Wrong path or method | Bug, fail loudly |
 | 5xx, or no response after the request was sent | Server error or connection lost | `unknown` for a commit (resolve by retrying the same `requestId`); retryable for reads and lease calls |
@@ -98,7 +98,7 @@ Server metrics, exposed by every storage node and the mock server on `GET /metri
 Label values:
 
 - `op`: `get`, `put`, `commit_occ`, `lease_acquire`, `lease_renew`, `commit_locked`, `lease_release`, `healthz`
-- `result` on `cass_requests_total`: the business `result` string, `ok` for reads and `/healthz`, `bad_request` for 400s, `misrouted` for 421s
+- `result` on `cass_requests_total`: the business `result` string, `ok` for reads and `/healthz`, `bad_request` for 400s, `misrouted` for 421s. A request that matches no endpoint (a non-canonical path, 404 or 405) has no `op`, so it is not counted; the storage node logs it with `"op":"unmatched"`
 - `result` on `cass_commits_total`: `committed`, `conflict`, `rejected`. A retried `requestId` answered from the deduplication table is counted in `cass_requests_total` but not again in `cass_commits_total`, so `committed` equals the number of writes applied
 - `strategy`: `baseline`, `occ`, `locking`
 
@@ -197,6 +197,14 @@ Shared request, response and event types live in `internal/api`. Every Go compon
 | `--fsync` | `true` | fsync the WAL before acknowledging a commit (issue #4) |
 
 The mock server takes `--strategy`, `--port`, `--node-id`, `--lease-ttl` and `--lease-max-lifetime`. It has no sharding, persistence or WAL, and reports `epoch: 1`.
+
+Until the issues named below land, `cmd/storage` is an interim, single-node build:
+
+- It takes only `--strategy` (`baseline` or `occ`; `locking` is refused at startup until issue #7), `--port` (1 to 65535) and `--node-id` (not empty).
+- It keeps data in memory only and reports `epoch: 1` on every start (issue #4).
+- It does not deduplicate `requestId`s yet (issue #4): a retried commit is applied again.
+- It owns every key and never answers 421 (issue #3).
+- Lease endpoints answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
 
 ## 8. WAL dump format
 

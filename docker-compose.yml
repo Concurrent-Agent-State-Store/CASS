@@ -1,0 +1,82 @@
+# Observability stack (issue #11). See docs/observability.md.
+#
+# Storage nodes join this file in issue #3. Until then Prometheus scrapes the
+# mock server running on the host (deploy/prometheus/prometheus.yml).
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    ports:
+      # Loopback by default. On EC2 set OBS_BIND_ADDR=0.0.0.0 together with
+      # GRAFANA_ADMIN_PASSWORD, and restrict the port in the security group.
+      - "${OBS_BIND_ADDR:-127.0.0.1}:9090:9090"
+    volumes:
+      # Directory mount (not a single file) so edits are always visible.
+      - ./deploy/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    # Lets the container reach servers running on the host, on Docker Desktop
+    # and on Linux/EC2 alike.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:12.4.16
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:3000:3000"
+    environment:
+      # The admin password applies only when the grafana-data volume is first
+      # created. To change it later: docker compose down -v, or use the UI.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Anyone who can reach port 3000 can view dashboards without logging in.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Skip Grafana's default plugin downloads; no panel here needs them, and
+      # EC2 hosts may have no outbound access.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cass.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+volumes:
+  prometheus-data:
+  grafana-data:

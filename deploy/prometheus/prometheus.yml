@@ -1,0 +1,24 @@
+# Prometheus config for the CASS observability stack (issue #11).
+# Metric names are frozen in docs/api.md section 4.
+
+global:
+  # Runs last minutes, so scrape often. The Grafana datasource sets
+  # timeInterval to the same value; keep the two in sync.
+  scrape_interval: 5s
+
+scrape_configs:
+  # Storage nodes: every node serves GET /metrics on its --port.
+  - job_name: cass-storage
+    static_configs:
+      # Today: the mock server running on the host (go run ./cmd/mockserver).
+      # When issue #3 adds the storage nodes to docker-compose.yml, replace
+      # this target with their service names, for example:
+      #   - targets: ["node1:8080", "node2:8080", "node3:8080"]
+      # On EC2, use each node's private IP and port instead.
+      - targets: ["host.docker.internal:8080"]
+
+  # Workload generator: agent metrics on port 9100 (issue #5). The target
+  # shows as down until the generator runs, which is expected.
+  - job_name: cass-agent
+    static_configs:
+      - targets: ["host.docker.internal:9100"]

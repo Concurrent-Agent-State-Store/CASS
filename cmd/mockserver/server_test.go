@@ -489,3 +489,62 @@ func TestMetricsExposeFrozenNames(t *testing.T) {
 		}
 	}
 }
+
+func TestNonCanonicalPathIs400NotRedirect(t *testing.T) {
+	h := start(t, api.OCC)
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/kv//a/commit-occ", `{"expectedVersion":0,"value":"x","requestId":"c-t1-a1-c"}`},
+		{"POST", "/kv/./a/commit-occ", `{"expectedVersion":0,"value":"x","requestId":"c-t2-a1-c"}`},
+		{"GET", "/kv/a/", ""},
+		{"GET", "//healthz", ""},
+	} {
+		req, err := http.NewRequest(tc.method, h.url+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := noFollow.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s %s: status %d, want 400", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+	if g := h.get("a"); g.Version != 0 {
+		t.Fatalf("key a was written through a non-canonical path: %+v", g)
+	}
+}
+
+func TestRejectedLeaseCallsAreNotCountedInLeasesTotal(t *testing.T) {
+	h := start(t, api.OCC)
+	h.acquire("k0", 0)
+	h.renew("k0", "l1")
+	h.release("k0", "l1")
+	resp, err := http.Get(h.url + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if strings.Contains(string(b), `cass_leases_total{result="rejected"}`) {
+		t.Fatal(`cass_leases_total has a "rejected" series, which docs/api.md §4 does not allow`)
+	}
+}
+
+// A malformed lease body is a 400 under every strategy, as with commit bodies.
+func TestLeaseBodyValidatedBeforeStrategyGate(t *testing.T) {
+	for _, st := range []api.Strategy{api.OCC, api.Locking} {
+		h := start(t, st)
+		for _, tc := range []struct{ path, body string }{
+			{"/kv/k0/lease", "garbage"},
+			{"/kv/k0/lease", `{"ttlMs":-1}`},
+			{"/kv/k0/lease/l1/renew", `{"ttlMs":-1}`},
+		} {
+			if code := h.rawPost(tc.path, tc.body); code != 400 {
+				t.Errorf("%s: POST %s %s: status %d, want 400", st, tc.path, tc.body, code)
+			}
+		}
+	}
+}

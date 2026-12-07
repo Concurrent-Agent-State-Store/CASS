@@ -202,7 +202,7 @@ Until the issues named below land, `cmd/storage` is an interim, single-node buil
 
 - It takes only `--strategy` (`baseline` or `occ`; `locking` is refused at startup until issue #7), `--port` (1 to 65535) and `--node-id` (not empty).
 - It keeps data in memory only and reports `epoch: 1` on every start (issue #4).
-- It does not deduplicate `requestId`s yet (issue #4): a retried commit is applied again.
+- It does not deduplicate `requestId`s yet (issue #4): a retried baseline `put` is applied a second time and the version bumps again; a retried OCC `commit-occ` is re-evaluated against the current version and typically comes back as `conflict` once the first attempt landed.
 - It owns every key and never answers 421 (issue #3).
 - Lease endpoints answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
 

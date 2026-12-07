@@ -119,6 +119,7 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		if key := r.PathValue("key"); op != "healthz" && !api.ValidKey(key) {
 			writeJSON(w, badRequest("invalid key %q", key))
 			s.m.Requests.WithLabelValues(op, "bad_request", strategy).Inc()
+			s.m.Duration.WithLabelValues(op, strategy).Observe(time.Since(start).Seconds())
 			return
 		}
 		rep := h(r)
@@ -272,7 +273,9 @@ func (s *Server) handleAcquire(r *http.Request) reply {
 		id:         fmt.Sprintf("l%x", gen),
 		gen:        gen,
 		acquiredAt: now,
-		expiresAt:  minTime(now.Add(ttl), now.Add(s.cfg.LeaseMaxLifetime)),
+		// docs/api.md §1.1: acquire sets expiresAt = now + ttl. ttlFrom already
+		// caps ttl at --lease-ttl; the --lease-max-lifetime cap applies only on renew.
+		expiresAt: now.Add(ttl),
 	}
 	s.leases[key] = l
 	return ok(api.LeaseResponse{Result: api.ResultAcquired, LeaseID: l.id, FencingGeneration: gen}, api.ResultAcquired)

@@ -43,7 +43,10 @@ json_version() { sed -nE 's/.*"version":([0-9]+).*/\1/p'; }
 json_result()  { sed -nE 's/.*"result":"([^"]*)".*/\1/p'; }
 
 CURL=(curl -sSf --max-time 10)
-MAX_ATTEMPTS=1000
+# Each OCC agent may retry roughly N times under heavy contention (worst case:
+# every other agent commits first). 20 * N gives wide slack so a legit run
+# never gives up while still stopping an infinite retry loop.
+MAX_ATTEMPTS=$((N * 20))
 
 # read_counter prints "value version", or fails if the node does not answer.
 read_counter() {

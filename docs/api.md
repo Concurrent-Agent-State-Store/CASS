@@ -58,7 +58,7 @@ All clients must follow this table.
 |---|---|---|
 | 200 | Any business outcome; read `result` | That result |
 | 400 | Malformed request, invalid key, non-canonical path (`//`, `.` or `..` segments, a trailing `/`; servers answer 400 instead of redirecting to another key), or reused `requestId` with a different request. Body: `{"error": "..."}` | Bug, fail loudly |
-| 421 | Key owned by another node. The `X-Owner` header holds the owner's address | Resend to that node |
+| 421 | Key owned by another node. `X-Owner-Id` holds the owner's node ID (same string as in the shard map); `X-Owner` holds the owner's address from this node's own shard map, which is only reachable from the same environment. Body: `{"error": "key owned by <node-id>"}` | Resend to that node: look up `X-Owner-Id` in the client's own map, falling back to `X-Owner` when the ID is unknown |
 | Other 4xx (404, 405) | Wrong path or method | Bug, fail loudly |
 | 5xx, or no response after the request was sent | Server error or connection lost | `unknown` for a commit (resolve by retrying the same `requestId`); retryable for reads and lease calls |
 

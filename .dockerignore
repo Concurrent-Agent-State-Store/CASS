@@ -1,0 +1,17 @@
+.git
+.gitignore
+.github
+.vscode
+.idea
+*.md
+docs/
+scripts/
+config/shards.local.json
+config/shards.ec2.json
+cmd/mockserver/
+tools/
+# Avoid copying test binaries and coverage files.
+*.test
+*.out
+*.prof
+.DS_Store

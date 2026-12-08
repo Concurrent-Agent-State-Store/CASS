@@ -149,3 +149,7 @@ run_mode() {
 run_mode baseline baseline_agent
 run_mode occ occ_agent
 echo "Expected: baseline below $N (lost updates), occ exactly $N."
+echo
+echo "For the 3-node cluster version of the same demo:"
+echo "  scripts/demo_cluster.sh"
+

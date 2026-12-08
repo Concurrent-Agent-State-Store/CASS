@@ -11,6 +11,7 @@ import (
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/metrics"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/store"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -21,6 +22,10 @@ type Config struct {
 	NodeID   string
 	Epoch    uint32
 	Logger   *slog.Logger // one JSON line per request; nil discards
+
+	// Shards is the cluster's shard map. Nil means the node owns every key
+	// (single-node mode, used by tests and the single-node demo).
+	Shards *shard.Map
 }
 
 type Server struct {
@@ -29,6 +34,7 @@ type Server struct {
 	log   *slog.Logger
 	reg   *prometheus.Registry
 	m     *metrics.Server
+	ring  *shard.Ring // nil when Shards is nil
 }
 
 func New(cfg Config) *Server {
@@ -37,7 +43,11 @@ func New(cfg Config) *Server {
 		log = slog.New(slog.DiscardHandler)
 	}
 	reg := prometheus.NewRegistry()
-	return &Server{cfg: cfg, store: store.New(), log: log, reg: reg, m: metrics.NewServer(reg)}
+	s := &Server{cfg: cfg, store: store.New(), log: log, reg: reg, m: metrics.NewServer(reg)}
+	if cfg.Shards != nil {
+		s.ring = shard.NewRing(cfg.Shards)
+	}
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -97,10 +107,28 @@ type reply struct {
 	result    string
 	version   *uint64
 	requestID string
+	// headers added to the response, used for X-Owner / X-Owner-Id on 421.
+	headers map[string]string
 }
 
 func badRequest(format string, args ...any) reply {
 	return reply{status: http.StatusBadRequest, body: api.ErrorResponse{Error: fmt.Sprintf(format, args...)}, result: "bad_request"}
+}
+
+// misrouted builds the 421 response for a key this node does not own.
+// It includes both X-Owner-Id (the owner's node id, meaningful everywhere)
+// and X-Owner (the owner's address as this node sees it, only reachable from
+// the same environment). See docs/api.md §2.1 for the full rules.
+func (s *Server) misrouted(owner *shard.Node) reply {
+	return reply{
+		status: http.StatusMisdirectedRequest,
+		body:   api.ErrorResponse{Error: fmt.Sprintf("key owned by %s", owner.ID)},
+		result: "misrouted",
+		headers: map[string]string{
+			"X-Owner-Id": owner.ID,
+			"X-Owner":    owner.Addr,
+		},
+	}
 }
 
 func commitReply(result string, e store.Entry, requestID string) reply {
@@ -120,10 +148,24 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		start := time.Now()
 		key := r.PathValue("key")
 		var rep reply
-		if op != "healthz" && !api.ValidKey(key) {
-			rep = badRequest("invalid key %q", key)
-		} else {
+		switch {
+		case op == "healthz":
 			rep = h(r)
+		case !api.ValidKey(key):
+			rep = badRequest("invalid key %q", key)
+		case s.ring != nil:
+			// Ownership is checked before the body so a misrouted request is
+			// cheap and the node never writes under a key it doesn't own.
+			if owner := s.ring.OwnerNode(key); owner != nil && owner.ID != s.cfg.NodeID {
+				rep = s.misrouted(owner)
+			} else {
+				rep = h(r)
+			}
+		default:
+			rep = h(r)
+		}
+		for k, v := range rep.headers {
+			w.Header().Set(k, v)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(rep.status)

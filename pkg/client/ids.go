@@ -7,8 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"sync/atomic"
 )
+
+// clientIDPattern is the character set allowed in a clientId. The server's
+// request-id dedup (issue #4) splits on "-", so ids with "-" would be parsed
+// as separate fields.
+var clientIDPattern = regexp.MustCompile(`^[A-Za-z0-9_]{1,32}$`)
 
 // IDs generates the nested ids from docs/api.md section 3. One IDs per process
 // keeps a stable clientId; each call to NextTxn / NextAttempt bumps a counter.
@@ -29,8 +35,14 @@ func NewIDs() *IDs {
 	return &IDs{ClientID: hex.EncodeToString(b[:])}
 }
 
-// NewIDsWith lets a test pin the clientId.
-func NewIDsWith(clientID string) *IDs { return &IDs{ClientID: clientID} }
+// NewIDsWith lets a test pin the clientId. Panics on an id that would break
+// nested-id parsing.
+func NewIDsWith(clientID string) *IDs {
+	if !clientIDPattern.MatchString(clientID) {
+		panic(fmt.Sprintf("client: invalid clientId %q (must match %s)", clientID, clientIDPattern))
+	}
+	return &IDs{ClientID: clientID}
+}
 
 // AgentID returns "<clientId>-agent-<n>".
 func (i *IDs) AgentID(n int) string { return fmt.Sprintf("%s-agent-%d", i.ClientID, n) }

@@ -1,16 +1,29 @@
+# Keep the build context small so `docker build` is fast and the image does
+# not depend on files the storage binary never touches.
+
+# VCS, editor state, docs. *.md already covers every file under docs/.
 .git
 .gitignore
 .github
 .vscode
 .idea
 *.md
-docs/
+
+# Host-side helpers and dev tooling that the container does not run.
 scripts/
+tools/
+
+# Shard maps for other environments; only shards.docker.json ships (it is
+# bind-mounted in by compose, so even that is not strictly needed).
 config/shards.local.json
 config/shards.ec2.json
+
+# Alternative mains the storage image never needs. cmd/storage must not take
+# a build-time dep on anything under these; if that ever changes, un-ignore
+# the needed path here first.
 cmd/mockserver/
-tools/
-# Avoid copying test binaries and coverage files.
+
+# Test binaries and coverage artifacts.
 *.test
 *.out
 *.prof

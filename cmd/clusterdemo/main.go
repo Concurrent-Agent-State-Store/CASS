@@ -1,7 +1,11 @@
 // Command clusterdemo is the lost-update demo (issue #2) run against a
 // running cluster (issue #3 acceptance: "the lost-update demo from #2 runs
 // against the cluster"). Agents use pkg/client, which follows 421 and routes
-// per the shard map. The single-node bash demo is still scripts/demo_lost_update.sh.
+// per the shard map. Transport failures that pkg/client classifies as
+// Retryable (dial refused, node down before the write) are retried after a
+// short sleep against a separate budget; Unknown aborts because the request
+// could have landed and dedup is #4. The single-node bash demo is still
+// scripts/demo_lost_update.sh.
 package main
 
 import (
@@ -63,7 +67,9 @@ func main() {
 	close(start)
 	wg.Wait()
 
-	g, err := c.Get(context.Background(), *key)
+	// A transport blip during the final read would misreport the demo even
+	// though every agent committed, so retry Retryable here too.
+	g, err := finalRead(c, *key)
 	if err != nil {
 		die("final read: %v", err)
 	}
@@ -74,20 +80,74 @@ func main() {
 	}
 }
 
+func finalRead(c *client.Client, key string) (api.GetResponse, error) {
+	ctx := context.Background()
+	for i := 0; i < 20; i++ {
+		g, err := c.Get(ctx, key)
+		if err == nil {
+			return g, nil
+		}
+		if !isRetryable(err) {
+			return api.GetResponse{}, err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return api.GetResponse{}, errors.New("final read failed after 20 transport retries")
+}
+
+// isRetryable reports whether err is a Retryable transport failure from the
+// client (per docs/api.md section 2.1: dial refused, node down before send).
+// Unknown and Bug are fatal here: Unknown because the bash demo has no dedup
+// yet (#4), Bug because the caller got the request wrong.
+func isRetryable(err error) bool {
+	var e *client.Error
+	return errors.As(err, &e) && e.Class == client.Retryable
+}
+
 func agent(c *client.Client, st api.Strategy, key string, id, n int) error {
 	ctx := context.Background()
+	// Two budgets so a flapping node cannot exhaust the OCC-attempt budget
+	// and misreport the cause: maxAttempts covers legit OCC contention
+	// (attempt = one read + commit round trip), maxTransport covers
+	// Retryable transport churn.
 	maxAttempts := n * 20
-	reqID := fmt.Sprintf("cluster-%d-t%d-a1-c", os.Getpid(), id)
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	maxTransport := 50
+	attempts, transport := 0, 0
+	// Each agent has its own txn so requestIds follow docs/api.md section 3
+	// (clientId-t<N>-a<N>-c). `id` is the agent number; the clientId comes
+	// from the shared *client.Client.
+	txn := c.IDs().NewTxn()
+	// Baseline writes once, so one attempt id is enough for the lifetime of
+	// the agent — transport retries resend the same requestId, which is what
+	// issue #4's dedup will need. OCC takes a fresh attempt id per conflict.
+	_, baselineReq := txn.NextAttempt()
+	occAttemptReq := ""
+	for {
+		if attempts > maxAttempts {
+			return fmt.Errorf("no commit after %d attempts", maxAttempts)
+		}
+		if transport > maxTransport {
+			return fmt.Errorf("no commit after %d transport retries", maxTransport)
+		}
 		g, err := c.Get(ctx, key)
 		if err != nil {
+			if isRetryable(err) {
+				transport++
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
 			return fmt.Errorf("read: %w", err)
 		}
 		time.Sleep(50 * time.Millisecond)
 		next := parseInt(g.Value) + 1
 		if st == api.Baseline {
-			r, err := c.Put(ctx, key, fmt.Sprintf("%d", next), reqID)
+			r, err := c.Put(ctx, key, fmt.Sprintf("%d", next), baselineReq)
 			if err != nil {
+				if isRetryable(err) {
+					transport++
+					time.Sleep(50 * time.Millisecond)
+					continue
+				}
 				return fmt.Errorf("put: %w", err)
 			}
 			if r.Result != api.ResultCommitted {
@@ -95,21 +155,31 @@ func agent(c *client.Client, st api.Strategy, key string, id, n int) error {
 			}
 			return nil
 		}
-		reqID = fmt.Sprintf("cluster-%d-t%d-a%d-c", os.Getpid(), id, attempt)
-		r, err := c.CommitOCC(ctx, key, g.Version, fmt.Sprintf("%d", next), reqID)
+		// OCC: a conflict ends the attempt (new attemptId on the next round);
+		// a Retryable transport error does not (same attemptId when we retry).
+		if occAttemptReq == "" {
+			_, occAttemptReq = txn.NextAttempt()
+			attempts++
+		}
+		r, err := c.CommitOCC(ctx, key, g.Version, fmt.Sprintf("%d", next), occAttemptReq)
 		if err != nil {
+			if isRetryable(err) {
+				transport++
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
 			return fmt.Errorf("commit: %w", err)
 		}
 		switch r.Result {
 		case api.ResultCommitted:
 			return nil
 		case api.ResultConflict:
+			occAttemptReq = "" // next loop grabs a new attempt
 			continue
 		default:
 			return fmt.Errorf("commit: unexpected %q", r.Result)
 		}
 	}
-	return errors.New("no commit after max attempts")
 }
 
 func parseInt(s string) int {

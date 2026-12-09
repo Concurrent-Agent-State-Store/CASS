@@ -7,17 +7,44 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 )
 
-// DefaultTimeout is the per-request timeout. Chosen so OCC retries loop
-// quickly without masking a wedged server.
-const DefaultTimeout = 2 * time.Second
+// classifyTransportErr maps a net/http transport error to a FailureClass.
+// A dial failure proves the request never left this process (docs/api.md
+// section 2.1: "A failure before the request was sent ... is always
+// retryable"). Everything else could have been written to the wire before the
+// error, so it is Unknown and only a request-id-dedup retry resolves it.
+//
+// Known gap: a ctx that fires during dial surfaces as *url.Error wrapping
+// context.DeadlineExceeded/Canceled with no *net.OpError in the chain, so it
+// lands in Unknown. Post-send cancellations collapse to the same error and
+// those really are Unknown, so without a separate signal from net/http we
+// must default to the safe side. A TLS handshake error wraps as *net.OpError
+// with Op=="remote error", so it would also be Unknown; that is latent until
+// the client ever speaks HTTPS (scheme is pinned to "http" today).
+func classifyTransportErr(err error) FailureClass {
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return Retryable
+	}
+	return Unknown
+}
+
+// DefaultTimeout caps any single HTTP round trip. Callers that need a tighter
+// bound pass a ctx with a deadline, or set their own Timeout on an *http.Client
+// passed via WithHTTPClient. The default is deliberately looser than the OCC
+// retry budget so a slow (not wedged) server does not look like a transport
+// failure; the ctx deadline, when set, still wins because http.Client honors
+// whichever fires first.
+const DefaultTimeout = 10 * time.Second
 
 // Client routes CASS requests across a cluster. It is safe for use from many
 // goroutines.
@@ -69,31 +96,62 @@ func New(mapFile string, strategy api.Strategy, startupTimeout time.Duration, op
 func (c *Client) IDs() *IDs { return c.ids }
 
 func (c *Client) checkCluster(m *shard.Map, deadline time.Duration) error {
+	// Probe every node in parallel so a slow boot on one node does not add
+	// its wait to every other node's wait. A hard error on one node (id or
+	// strategy mismatch) short-circuits the rest through quitCtx, so the
+	// others do not keep polling until the deadline.
 	stop := time.Now().Add(deadline)
-	for _, n := range m.Nodes {
-		for {
-			hr, err := c.healthz(n.Addr)
-			if err == nil {
-				if hr.NodeID != n.ID {
-					return fmt.Errorf("node at %s reports id %q, map has %q", n.Addr, hr.NodeID, n.ID)
+	quitCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	errs := make([]error, len(m.Nodes))
+	var wg sync.WaitGroup
+	for i, n := range m.Nodes {
+		wg.Add(1)
+		go func(i int, n shard.Node) {
+			defer wg.Done()
+			for {
+				if quitCtx.Err() != nil {
+					return
 				}
-				if hr.Strategy != c.strategy {
-					return fmt.Errorf("node %s has strategy %q, client expects %q", n.ID, hr.Strategy, c.strategy)
+				hr, err := c.healthz(quitCtx, n.Addr)
+				if err == nil {
+					if hr.NodeID != n.ID {
+						errs[i] = fmt.Errorf("node at %s reports id %q, map has %q", n.Addr, hr.NodeID, n.ID)
+						cancel()
+						return
+					}
+					if hr.Strategy != c.strategy {
+						errs[i] = fmt.Errorf("node %s has strategy %q, client expects %q", n.ID, hr.Strategy, c.strategy)
+						cancel()
+						return
+					}
+					return
 				}
-				break
+				if time.Now().After(stop) {
+					errs[i] = fmt.Errorf("node %s (%s): %w", n.ID, n.Addr, err)
+					cancel()
+					return
+				}
+				select {
+				case <-quitCtx.Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
 			}
-			if time.Now().After(stop) {
-				return fmt.Errorf("node %s (%s): %w", n.ID, n.Addr, err)
-			}
-			time.Sleep(100 * time.Millisecond)
+		}(i, n)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func (c *Client) healthz(addr string) (api.HealthResponse, error) {
+func (c *Client) healthz(ctx context.Context, addr string) (api.HealthResponse, error) {
 	var h api.HealthResponse
-	req, err := http.NewRequest("GET", c.scheme+"://"+addr+"/healthz", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.scheme+"://"+addr+"/healthz", nil)
 	if err != nil {
 		return h, err
 	}
@@ -260,12 +318,7 @@ func (c *Client) sendOne(ctx context.Context, method, addr, path string, body, o
 	req.Close = false
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		// A transport error can happen before or after the write; Go does
-		// not reliably tell us which, so treat anything that reached Do as
-		// potentially sent. For reads this is still retryable (the read has
-		// no side effect); for commits the caller re-sends with the same
-		// requestId once #4 lands dedup.
-		return &Error{Class: Unknown, Err: err}
+		return &Error{Class: classifyTransportErr(err), Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 200 {

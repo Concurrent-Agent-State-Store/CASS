@@ -20,7 +20,7 @@ COPY --from=build /out/storage /usr/local/bin/storage
 USER cass
 VOLUME ["/data"]
 EXPOSE 8080
-HEALTHCHECK --interval=2s --timeout=1s --retries=10 \
+HEALTHCHECK --interval=2s --timeout=1s --retries=10 --start-period=2s \
   CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
 ENTRYPOINT ["/usr/local/bin/storage"]
 CMD ["--port=8080", "--data-dir=/data", "--shards=/etc/cass/shards.json"]

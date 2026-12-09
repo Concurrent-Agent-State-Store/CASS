@@ -139,10 +139,9 @@ func TestClientSendOneReturns421WithStash(t *testing.T) {
 	}
 }
 
-// A connection-refused error (node down before the request) comes back as
-// Unknown — the client can't prove whether the write landed, but with these
-// servers it never did.
-func TestClientReportsUnknownOnDown(t *testing.T) {
+// A dial failure (node down, nothing listening) means the request never left
+// this process, so docs/api.md section 2.1 says it is always Retryable.
+func TestClientReportsRetryableOnDialRefused(t *testing.T) {
 	c, _, servers := cluster(t, api.OCC, 3)
 	// Shut one server down.
 	servers[0].Close()
@@ -161,8 +160,8 @@ func TestClientReportsUnknownOnDown(t *testing.T) {
 	if !errors.As(err, &e) {
 		t.Fatalf("got %T, want *Error", err)
 	}
-	if e.Class != Unknown {
-		t.Errorf("class %d, want Unknown (%d) because the connection failed after Do", e.Class, Unknown)
+	if e.Class != Retryable {
+		t.Errorf("class %d, want Retryable (%d) because dial failed before any bytes were sent", e.Class, Retryable)
 	}
 }
 

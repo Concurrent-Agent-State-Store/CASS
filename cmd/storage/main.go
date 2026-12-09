@@ -83,7 +83,7 @@ func parseFlags(args []string, out io.Writer) (node.Config, int, error) {
 	strategy := fs.String("strategy", "", "baseline or occ (required)")
 	port := fs.Int("port", 8080, "HTTP port")
 	nodeID := fs.String("node-id", "node-1", "node ID reported by /healthz and in logs; must appear in --shards when set")
-	shardsPath := fs.String("shards", "", "path to shard map JSON; when empty, the node owns every key (single-node mode)")
+	shardsPath := fs.String("shards", "", "path to shard map JSON; when empty, the node owns every key and never answers 421 (single-node default used by the bash demo)")
 	dataDir := fs.String("data-dir", "", "directory for the WAL and epoch file (issue #4); created if missing")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

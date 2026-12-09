@@ -1,4 +1,4 @@
-// Package shard loads the static shard map (see docs/api.md section 7) and
+// Package shard loads the static shard map (see docs/api.md section 7.1) and
 // resolves each key to one owning node. The same file is read by every node
 // and every client, so routing is identical across the cluster.
 package shard
@@ -66,6 +66,10 @@ func (m *Map) validate() error {
 		return errors.New("nodes list is empty")
 	}
 	seenID := map[string]bool{}
+	// seenAddr dedups by exact string, so localhost:8080 and 127.0.0.1:8080
+	// (or an IPv6 literal written two different ways) are NOT caught. Doing
+	// name resolution here would couple the shard map to DNS; the frozen
+	// contract (docs/api.md section 7.1) says addresses are compared as strings.
 	seenAddr := map[string]bool{}
 	for i, n := range m.Nodes {
 		if !nodeIDRE.MatchString(n.ID) {

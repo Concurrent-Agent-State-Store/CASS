@@ -153,3 +153,25 @@ func TestByID(t *testing.T) {
 		t.Error("missing id returned non-nil")
 	}
 }
+
+// A caller that builds a Map by hand with no nodes (or a nil Map) must get
+// an empty Ring, not a nil-deref or an index-out-of-range panic. Load() will
+// never produce such a Map, but Config{Shards: &shard.Map{}} in a test or
+// in future node code can.
+func TestRingSafeOnEmptyAndNilMap(t *testing.T) {
+	for _, m := range []*Map{nil, {}, {VNodes: 128}} {
+		r := NewRing(m)
+		if got := r.Owner("whatever"); got != "" {
+			t.Errorf("empty ring Owner = %q, want \"\"", got)
+		}
+		if got := r.OwnerNode("whatever"); got != nil {
+			t.Errorf("empty ring OwnerNode = %+v, want nil", got)
+		}
+		if got := r.ByID("node-1"); got != nil {
+			t.Errorf("empty ring ByID = %+v, want nil", got)
+		}
+		if got := r.Nodes(); got != nil {
+			t.Errorf("empty ring Nodes = %+v, want nil", got)
+		}
+	}
+}

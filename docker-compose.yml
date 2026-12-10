@@ -1,0 +1,55 @@
+# 3-node CASS cluster for local testing. Each node mounts its own named
+# volume at /data so a container restart keeps its WAL (needed by #4 and #9).
+# Ports 8081-8083 publish to the host for the demo and host-side clients.
+#
+# Named volumes persist across `docker compose down` — pass `-v` to drop them
+# between demo runs or the next run's demo-counter starts at the previous
+# final value and the "expected N" invariant breaks. scripts/demo_cluster.sh
+# does this; ad-hoc `docker compose up/down` cycles must too.
+services:
+  node-1:
+    build: .
+    image: cass-storage:dev
+    init: true  # PID 1 forwards SIGTERM to the Go process for clean shutdown.
+    command: ["--strategy=${STRATEGY:-occ}", "--port=8080", "--node-id=node-1", "--data-dir=/data", "--shards=/etc/cass/shards.json"]
+    volumes:
+      - node-1-data:/data
+      - ./config/shards.docker.json:/etc/cass/shards.json:ro
+    ports: ["8081:8080"]
+    networks: [cluster]
+
+  node-2:
+    image: cass-storage:dev
+    init: true
+    command: ["--strategy=${STRATEGY:-occ}", "--port=8080", "--node-id=node-2", "--data-dir=/data", "--shards=/etc/cass/shards.json"]
+    volumes:
+      - node-2-data:/data
+      - ./config/shards.docker.json:/etc/cass/shards.json:ro
+    ports: ["8082:8080"]
+    networks: [cluster]
+    # service_healthy, not just "started": nothing in the current cluster
+    # needs it (the shard map is static JSON, no inter-node gossip) but if a
+    # future issue has node-2 contact node-1 at boot, the plain "started"
+    # form races the HEALTHCHECK on node-1.
+    depends_on:
+      node-1: {condition: service_healthy}
+
+  node-3:
+    image: cass-storage:dev
+    init: true
+    command: ["--strategy=${STRATEGY:-occ}", "--port=8080", "--node-id=node-3", "--data-dir=/data", "--shards=/etc/cass/shards.json"]
+    volumes:
+      - node-3-data:/data
+      - ./config/shards.docker.json:/etc/cass/shards.json:ro
+    ports: ["8083:8080"]
+    networks: [cluster]
+    depends_on:
+      node-1: {condition: service_healthy}
+
+networks:
+  cluster:
+
+volumes:
+  node-1-data:
+  node-2-data:
+  node-3-data:

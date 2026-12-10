@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,10 +10,13 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/node"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 )
 
 func main() {
@@ -41,9 +45,29 @@ func main() {
 		IdleTimeout: 5 * time.Minute,
 	}
 	cfg.Logger.Info("starting", "strategy", cfg.Strategy, "addr", addr)
-	if err := hs.ListenAndServe(); err != nil {
-		cfg.Logger.Error("server stopped", "error", err)
-		os.Exit(1)
+
+	// Shut down cleanly on SIGINT/SIGTERM. Without this, Docker waits the full
+	// 10s stop-timeout and then SIGKILLs the process. #4 will rely on this to
+	// flush the WAL before exit.
+	errCh := make(chan error, 1)
+	go func() { errCh <- hs.ListenAndServe() }()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			cfg.Logger.Error("server stopped", "error", err)
+			os.Exit(1)
+		}
+	case sig := <-sigCh:
+		cfg.Logger.Info("shutting down", "signal", sig.String())
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := hs.Shutdown(ctx); err != nil {
+			cfg.Logger.Error("shutdown error", "error", err)
+			os.Exit(1)
+		}
 	}
 }
 
@@ -58,7 +82,9 @@ func parseFlags(args []string, out io.Writer) (node.Config, int, error) {
 	fs.SetOutput(out)
 	strategy := fs.String("strategy", "", "baseline or occ (required)")
 	port := fs.Int("port", 8080, "HTTP port")
-	nodeID := fs.String("node-id", "node-1", "node ID reported by /healthz and in logs")
+	nodeID := fs.String("node-id", "node-1", "node ID reported by /healthz and in logs; must appear in --shards when set")
+	shardsPath := fs.String("shards", "", "path to shard map JSON; when empty, the node owns every key and never answers 421 (single-node default used by the bash demo)")
+	dataDir := fs.String("data-dir", "", "directory for the WAL and epoch file (issue #4); created if missing")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return node.Config{}, 0, err
@@ -74,16 +100,30 @@ func parseFlags(args []string, out io.Writer) (node.Config, int, error) {
 		return node.Config{}, 0, errors.New("--strategy must be baseline or occ")
 	}
 	if st == api.Locking {
-		// Refuse rather than start a node whose every locking call would be rejected.
 		return node.Config{}, 0, errors.New("--strategy locking is not supported by the storage node yet")
 	}
-	// Port 0 would bind a random port and leave the node unreachable at its configured address.
 	if *port < 1 || *port > 65535 {
 		return node.Config{}, 0, errors.New("--port must be between 1 and 65535")
 	}
 	if *nodeID == "" {
 		return node.Config{}, 0, errors.New("--node-id must not be empty")
 	}
-	// There is no epoch file yet (#4), so every start reports epoch 1, the same as the mock.
-	return node.Config{Strategy: st, NodeID: *nodeID, Epoch: 1}, *port, nil
+
+	cfg := node.Config{Strategy: st, NodeID: *nodeID, Epoch: 1}
+	if *shardsPath != "" {
+		m, err := shard.Load(*shardsPath)
+		if err != nil {
+			return node.Config{}, 0, err
+		}
+		if m.ByID(*nodeID) == nil {
+			return node.Config{}, 0, fmt.Errorf("--node-id %q is not in --shards %s", *nodeID, *shardsPath)
+		}
+		cfg.Shards = m
+	}
+	if *dataDir != "" {
+		if err := os.MkdirAll(*dataDir, 0o755); err != nil {
+			return node.Config{}, 0, fmt.Errorf("--data-dir: %w", err)
+		}
+	}
+	return cfg, *port, nil
 }

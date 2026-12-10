@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 )
 
 // syncBuffer lets the server log from handler goroutines while the test reads.
@@ -440,5 +441,87 @@ func TestNonCanonicalPathIs400AndLogged(t *testing.T) {
 	want := `"op":"unmatched","method":"POST","path":"/kv//a/commit-occ","status":400`
 	if logs := h.log.String(); !strings.Contains(logs, want) {
 		t.Fatalf("logs missing %s:\n%s", want, logs)
+	}
+}
+
+// Owns a key the ring assigns to this node; the test can send to it directly.
+func mapWith(ids ...string) *shard.Map {
+	m := &shard.Map{VNodes: 128}
+	for i, id := range ids {
+		m.Nodes = append(m.Nodes, shard.Node{ID: id, Addr: fmt.Sprintf("host-%d:8080", i+1)})
+	}
+	return m
+}
+
+func startSharded(t *testing.T, nodeID string, m *shard.Map) *harness {
+	t.Helper()
+	logs := &syncBuffer{}
+	srv := New(Config{
+		Strategy: api.OCC, NodeID: nodeID, Epoch: 1,
+		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Shards: m,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	tr := &http.Transport{MaxIdleConns: 32, MaxIdleConnsPerHost: 32}
+	t.Cleanup(func() { tr.CloseIdleConnections(); ts.Close() })
+	return &harness{t: t, url: ts.URL, log: logs, client: &http.Client{
+		Transport: tr, Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+// A key the node doesn't own gets 421 with both headers, misrouted in metrics,
+// and the store is untouched.
+func TestWrongOwnerReturns421WithHeaders(t *testing.T) {
+	m := mapWith("node-1", "node-2", "node-3")
+	ring := shard.NewRing(m)
+	// Find a key owned by node-2 so sending it to node-1 is a sure miss.
+	var key string
+	for i := 0; ; i++ {
+		k := fmt.Sprintf("probe-%d", i)
+		if ring.Owner(k) == "node-2" {
+			key = k
+			break
+		}
+	}
+	h := startSharded(t, "node-1", m)
+	req, _ := http.NewRequest("POST", h.url+"/kv/"+key+"/commit-occ",
+		strings.NewReader(occBody(0, "1", "r1")))
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("status %d (body %s), want 421", resp.StatusCode, b)
+	}
+	if got := resp.Header.Get("X-Owner-Id"); got != "node-2" {
+		t.Errorf("X-Owner-Id %q, want node-2", got)
+	}
+	if got := resp.Header.Get("X-Owner"); got != "host-2:8080" {
+		t.Errorf("X-Owner %q, want host-2:8080", got)
+	}
+	// Owned key still works.
+	for i := 0; ; i++ {
+		k := fmt.Sprintf("own-%d", i)
+		if ring.Owner(k) == "node-1" {
+			if g := h.get(k); g.Version != 0 {
+				t.Fatalf("own key read %+v", g)
+			}
+			break
+		}
+	}
+	if !strings.Contains(h.log.String(), `"result":"misrouted"`) {
+		t.Errorf("no misrouted log line:\n%s", h.log.String())
+	}
+}
+
+// With no shard map the node owns every key, the old behaviour.
+func TestNoShardMapOwnsEveryKey(t *testing.T) {
+	h := start(t, api.OCC) // start() passes no Shards
+	h.call("POST", "/kv/anything/commit-occ", occBody(0, "1", "r"), nil)
+	if g := h.get("anything"); g.Version != 1 {
+		t.Fatalf("got %+v", g)
 	}
 }

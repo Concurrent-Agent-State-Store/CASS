@@ -18,6 +18,8 @@ Every component (storage node, mock server, client library, workload generator, 
 10. **Idempotency.** A commit whose `requestId` already committed on this node returns the original recorded result and does not apply the write again. The deduplication lookup runs **before** any version or lease check. Otherwise a retry of a write that already committed would come back as `conflict` (OCC) or `rejected` (lease expired since), and the agent would wrongly believe its write failed. A client that loses a commit response resolves the outcome by retrying with the same `requestId`.
 11. **Agents never talk to each other.** They coordinate only through this HTTP API, so any runtime with network access can take part.
 12. **Ordering always uses versions, never timestamps.**
+13. **Sharding is static consistent-hash.** The shard map is a file on disk; every node and every client reads the same file. A node's membership never changes at runtime. The hash of a point on the ring is the first 8 bytes of SHA-1 (big-endian) over `<node-id>#<vnode-index>`; a key's hash is the first 8 bytes of SHA-1 (big-endian) over the key; the owner is the node whose next ring point is clockwise of the key's hash. Virtual nodes per real node default to 128. These numbers and the construction must match exactly across Go and any other-language client, or the two will disagree about ownership.
+14. **Owner mismatch is HTTP 421 Misdirected Request.** A node that receives a key it does not own answers 421 with headers `X-Owner-Id` (the owner's node id, authoritative) and `X-Owner` (the owner's address from this node's own map, a fallback). The body is `{"error": "key owned by <id>"}`. A client follows at most one 421 per request; a second 421 is a shard-map disagreement and is surfaced as a bug.
 
 ### 1.1 Clarifications (settled while writing this contract)
 
@@ -58,7 +60,7 @@ All clients must follow this table.
 |---|---|---|
 | 200 | Any business outcome; read `result` | That result |
 | 400 | Malformed request, invalid key, non-canonical path (`//`, `.` or `..` segments, a trailing `/`; servers answer 400 instead of redirecting to another key), or reused `requestId` with a different request. Body: `{"error": "..."}` | Bug, fail loudly |
-| 421 | Key owned by another node. The `X-Owner` header holds the owner's address | Resend to that node |
+| 421 | Key owned by another node. `X-Owner-Id` holds the owner's node ID (same string as in the shard map); `X-Owner` holds the owner's address from this node's own shard map, which is only reachable from the same environment. Body: `{"error": "key owned by <node-id>"}` | Resend to that node: look up `X-Owner-Id` in the client's own map, falling back to `X-Owner` when the ID is unknown |
 | Other 4xx (404, 405) | Wrong path or method | Bug, fail loudly |
 | 5xx, or no response after the request was sent | Server error or connection lost | `unknown` for a commit (resolve by retrying the same `requestId`); retryable for reads and lease calls |
 
@@ -183,6 +185,8 @@ type Manager interface {
 
 Shared request, response and event types live in `internal/api`. Every Go component imports them instead of redefining JSON field names.
 
+Package `pkg/client` (the Go client library added in issue #3) is deliberately **not** frozen. Its public surface (`Client`, `Error`, `FailureClass`, `IDs`, `Txn`) is a convenience over the HTTP API and may change as issues #4 and later land. A Python or other-language client reimplements the HTTP contract directly from this document; it should not expect `pkg/client` names or types to be stable.
+
 ## 7. Storage node flags
 
 | Flag | Default | Meaning |
@@ -198,13 +202,35 @@ Shared request, response and event types live in `internal/api`. Every Go compon
 
 The mock server takes `--strategy`, `--port`, `--node-id`, `--lease-ttl` and `--lease-max-lifetime`. It has no sharding, persistence or WAL, and reports `epoch: 1`.
 
-Until the issues named below land, `cmd/storage` is an interim, single-node build:
+Until the issues named below land, `cmd/storage` is an interim build:
 
-- It takes only `--strategy` (`baseline` or `occ`; `locking` is refused at startup until issue #7), `--port` (1 to 65535) and `--node-id` (not empty).
-- It keeps data in memory only and reports `epoch: 1` on every start (issue #4).
+- `--strategy` takes `baseline` or `occ`; `locking` is refused at startup until issue #7.
+- `--port` must be 1 to 65535 and `--node-id` must be non-empty.
+- With `--shards <file>`: the node loads that shard map, requires `--node-id` to be a node in it, and answers 421 for any key it does not own (the cluster behaviour the Go client and `cmd/clusterdemo` rely on).
+- Without `--shards`: the node owns every key and never answers 421. This is the single-node default used by `scripts/demo_lost_update.sh` and the frozen tests, not production behaviour.
+- `--data-dir`, when passed, is `MkdirAll`'d but nothing is written to it yet; the node still keeps data in memory and reports `epoch: 1` on every start. The flag is reserved for issue #4, which adds the WAL and the on-disk epoch counter.
 - It does not deduplicate `requestId`s yet (issue #4): a retried baseline `put` is applied a second time and the version bumps again; a retried OCC `commit-occ` is re-evaluated against the current version and typically comes back as `conflict` once the first attempt landed.
-- It owns every key and never answers 421 (issue #3).
 - Lease endpoints answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
+
+### 7.1 Shard map file format
+
+The `--shards` file is a single JSON object. The canonical variants shipped in `config/` are `shards.local.json` (host-side 127.0.0.1:8081-8083), `shards.docker.json` (Docker service names), and `shards.ec2.json` (EC2 internal DNS). A key must route to the same node id from every variant: the config package cross-validates this on each run of the test suite.
+
+```json
+{
+  "vnodes": 128,
+  "nodes": [
+    {"id": "node-1", "addr": "127.0.0.1:8081"},
+    {"id": "node-2", "addr": "127.0.0.1:8082"},
+    {"id": "node-3", "addr": "127.0.0.1:8083"}
+  ]
+}
+```
+
+- `vnodes` is the number of virtual ring points per node; must be 1 to 4096.
+- `nodes` has at least one entry. Each `id` matches `^[A-Za-z0-9_.:-]{1,64}$` and is unique. Each `addr` is `host:port` with port 1 to 65535 and is unique by string match (two addresses that resolve to the same host but spell it differently, like `localhost:8080` vs `127.0.0.1:8080`, are not caught).
+- Unknown top-level or per-node fields are a parse error.
+- The file is parsed with strict JSON (no BOM, no trailing commas, no duplicate keys).
 
 ## 8. WAL dump format
 

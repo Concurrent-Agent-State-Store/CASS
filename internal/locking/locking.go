@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -201,7 +202,7 @@ func (n *Node) handleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (n *Node) handleAcquire(w http.ResponseWriter, r *http.Request) {
-	ttl, err := requestTTL(r)
+	ttl, err := n.requestTTL(r)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
 		return
@@ -210,7 +211,7 @@ func (n *Node) handleAcquire(w http.ResponseWriter, r *http.Request) {
 }
 
 func (n *Node) handleRenew(w http.ResponseWriter, r *http.Request) {
-	ttl, err := requestTTL(r)
+	ttl, err := n.requestTTL(r)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
 		return
@@ -224,7 +225,7 @@ func (n *Node) handleRelease(w http.ResponseWriter, r *http.Request) {
 
 func (n *Node) handleCommitLocked(w http.ResponseWriter, r *http.Request) {
 	var req api.CommitLockedRequest
-	if err := decodeBody(r, &req, false, "leaseId", "fencingGeneration", "value", "requestId"); err != nil {
+	if err := decodeBody(r, &req, []string{"leaseId", "fencingGeneration", "value", "requestId"}, true); err != nil {
 		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: fmt.Sprintf("bad body: %v", err)})
 		return
 	}
@@ -236,14 +237,18 @@ func (n *Node) handleCommitLocked(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// requestTTL reads the optional ttlMs. Capping happens in Acquire and Renew.
-func requestTTL(r *http.Request) (time.Duration, error) {
+// requestTTL reads the optional ttlMs. It compares in milliseconds before
+// converting, because a huge ttlMs would overflow time.Duration.
+func (n *Node) requestTTL(r *http.Request) (time.Duration, error) {
 	var req api.LeaseRequest
-	if err := decodeBody(r, &req, true); err != nil {
+	if err := decodeBody(r, &req, []string{"ttlMs"}, false); err != nil {
 		return 0, err
 	}
 	if req.TTLMs < 0 {
 		return 0, errors.New("ttlMs must not be negative")
+	}
+	if req.TTLMs == 0 || req.TTLMs > n.ttl.Milliseconds() {
+		return n.ttl, nil
 	}
 	return time.Duration(req.TTLMs) * time.Millisecond, nil
 }
@@ -254,9 +259,11 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	_ = json.NewEncoder(w).Encode(body)
 }
 
-// decodeBody is the same strict parsing as the mock server. It allows one JSON
-// object only, with no unknown fields and every required field present.
-func decodeBody(r *http.Request, dst any, emptyOK bool, required ...string) error {
+// decodeBody accepts one JSON object whose keys all come from fields, spelled
+// exactly. Go's decoder matches names without case, so "VALUE" would fill
+// Value. That is why the names are checked by hand here. When required is
+// true, every field must be present and not null, and an empty body fails.
+func decodeBody(r *http.Request, dst any, fields []string, required bool) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
 	if err != nil {
 		return err
@@ -264,33 +271,33 @@ func decodeBody(r *http.Request, dst any, emptyOK bool, required ...string) erro
 	if len(body) > maxBodyBytes {
 		return errors.New("body too large")
 	}
-	if len(bytes.TrimSpace(body)) == 0 {
-		if emptyOK {
-			return nil
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 {
+		if required {
+			return errors.New("empty body")
 		}
-		return errors.New("empty body")
+		return nil
+	}
+	if body[0] != '{' {
+		return errors.New("body must be a JSON object")
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	// json.Unmarshal also fails if anything follows the object.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
 		return err
 	}
-	if dec.Decode(&struct{}{}) != io.EOF {
-		return errors.New("unexpected data after the JSON object")
-	}
-
-	// Go fills a missing field with its zero value, so check names directly.
-	if len(required) > 0 {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(body, &fields); err != nil {
-			return err
+	for name := range raw {
+		if !slices.Contains(fields, name) {
+			return fmt.Errorf("unknown field %q", name)
 		}
-		for _, f := range required {
-			if v, present := fields[f]; !present || string(v) == "null" {
+	}
+	if required {
+		for _, f := range fields {
+			if v, present := raw[f]; !present || string(v) == "null" {
 				return fmt.Errorf("missing field %q", f)
 			}
 		}
 	}
-	return nil
+	return json.Unmarshal(body, dst)
 }

@@ -3,9 +3,11 @@ package locking
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,12 +142,17 @@ func TestNoLostUpdatesUnderContention(t *testing.T) {
 	n := NewNode("node-1", 1, lease.RealClock{}, 2*time.Second, 10*time.Second)
 
 	const agents = 100
+	deadline := time.Now().Add(10 * time.Second) // fail instead of hanging
 	var wg sync.WaitGroup
 	for i := 0; i < agents; i++ {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
 			for attempt := 0; ; attempt++ {
+				if time.Now().After(deadline) {
+					t.Errorf("agent %d did not commit within 10s", id)
+					return
+				}
 				a := n.Acquire("counter", 0)
 				if a.Result != api.ResultAcquired {
 					time.Sleep(time.Millisecond) // held, back off and try again
@@ -192,6 +199,28 @@ func TestRetryAfterLeaseGoneGetsFirstAnswer(t *testing.T) {
 	if _, err := n.CommitLocked("k", a.LeaseID, a.FencingGeneration, "8", "req-1"); err != ErrReusedRequest {
 		t.Fatalf("same requestId with a new value: err=%v, want ErrReusedRequest", err)
 	}
+	if _, err := n.CommitLocked("other", a.LeaseID, a.FencingGeneration, "7", "req-1"); err != ErrReusedRequest {
+		t.Fatalf("same requestId on another key: err=%v, want ErrReusedRequest", err)
+	}
+}
+
+// Only committed results go in the dedup table, so a requestId whose first
+// try was rejected is checked again on retry.
+func TestRejectedCommitIsNotRemembered(t *testing.T) {
+	clk := newFakeClock()
+	n := NewNode("node-1", 1, clk, ttl, maxLifetime)
+
+	a := n.Acquire("k", ttl)
+	clk.Advance(ttl)
+	if resp, _ := n.CommitLocked("k", a.LeaseID, a.FencingGeneration, "1", "req-1"); resp.Result != api.ResultRejected {
+		t.Fatalf("commit with an expired lease = %q, want rejected", resp.Result)
+	}
+
+	b := n.Acquire("k", ttl)
+	resp, err := n.CommitLocked("k", b.LeaseID, b.FencingGeneration, "1", "req-1")
+	if err != nil || resp.Result != api.ResultCommitted {
+		t.Fatalf("retry with a valid lease = %+v err=%v, want committed", resp, err)
+	}
 }
 
 func TestTTLIsCappedForDirectCalls(t *testing.T) {
@@ -222,44 +251,137 @@ func TestHandlerHappyPath(t *testing.T) {
 		t.Fatalf("commit = %d %+v", code, cr)
 	}
 
-	resp, err := http.Get(srv.URL + "/kv/k")
+	if g := getHTTP(t, srv.URL, "k"); g.Value != "9" || g.Version != 1 {
+		t.Fatalf("get = %+v, want value 9 at version 1", g)
+	}
+}
+
+// Over HTTP a lease lasts exactly the 500ms default whatever ttlMs asks for,
+// including a value so large it would overflow time.Duration.
+func TestHandlerTTLIsCapped(t *testing.T) {
+	for _, body := range []string{`{}`, `{"ttlMs":60000}`, `{"ttlMs":288230376151711745}`} {
+		clk := newFakeClock()
+		srv := httptest.NewServer(NewNode("node-1", 1, clk, ttl, maxLifetime).Handler())
+
+		a := acquireHTTP(t, srv.URL, "a", body)
+		b := acquireHTTP(t, srv.URL, "b", body)
+		clk.Advance(ttl - time.Millisecond)
+		if got := commitHTTP(t, srv.URL, "a", a, "r1"); got != api.ResultCommitted {
+			t.Errorf("%s: commit at 499ms = %q, want committed", body, got)
+		}
+		clk.Advance(time.Millisecond)
+		if got := commitHTTP(t, srv.URL, "b", b, "r2"); got != api.ResultRejected {
+			t.Errorf("%s: commit at 500ms = %q, want rejected", body, got)
+		}
+		srv.Close()
+	}
+}
+
+func TestHandlerRejectsBadBodies(t *testing.T) {
+	srv := httptest.NewServer(NewNode("node-1", 1, newFakeClock(), ttl, maxLifetime).Handler())
+	defer srv.Close()
+
+	good := `"leaseId":"l1","fencingGeneration":1,"value":"1","requestId":"r1"`
+	cases := []struct{ path, body string }{
+		{"/kv/k/commit-locked", ``},
+		{"/kv/k/commit-locked", `null`},
+		{"/kv/k/commit-locked", `{"leaseId":"l1","fencingGeneration":1,"requestId":"r1"}`},
+		{"/kv/k/commit-locked", `{"leaseId":"l1","fencingGeneration":1,"value":null,"requestId":"r1"}`},
+		{"/kv/k/commit-locked", `{"leaseId":"l1","fencingGeneration":1,"value":"1","requestId":""}`},
+		{"/kv/k/commit-locked", `{` + good + `,"VALUE":"999"}`},
+		{"/kv/k/commit-locked", `{` + good + `,"extra":1}`},
+		{"/kv/k/commit-locked", `{` + good + `} {}`},
+		{"/kv/k/lease", `{"TTLMS":100}`},
+		{"/kv/k/lease", `null`},
+		{"/kv/k/lease", `[]`},
+		{"/kv/k/lease", `{"ttlMs":-1}`},
+		{"/kv/bad$key/lease", `{}`},
+	}
+	for _, c := range cases {
+		var e api.ErrorResponse
+		if code := post(t, srv.URL+c.path, c.body, &e); code != http.StatusBadRequest {
+			t.Errorf("POST %s %s: status %d, want 400", c.path, c.body, code)
+		}
+	}
+
+	if g := getHTTP(t, srv.URL, "k"); g.Version != 0 {
+		t.Fatalf("a bad body changed the store: %+v", g)
+	}
+}
+
+func TestMetricsCounts(t *testing.T) {
+	n := NewNode("node-1", 1, newFakeClock(), ttl, maxLifetime)
+
+	// Counts differ on purpose, so swapped labels would show up.
+	a := n.Acquire("k", ttl)
+	n.Acquire("k", ttl)
+	n.Acquire("k", ttl)
+	n.Renew("k", a.LeaseID, ttl)
+	n.Renew("k", "lbogus", ttl)
+	n.Renew("k", "lbogus", ttl)
+	n.CommitLocked("k", a.LeaseID, a.FencingGeneration, "1", "r1")
+	n.CommitLocked("k", a.LeaseID, a.FencingGeneration, "1", "r1") // replay, must not count again
+	n.Release("k", a.LeaseID)
+	n.CommitLocked("k", a.LeaseID, a.FencingGeneration, "2", "r2")
+
+	srv := httptest.NewServer(n.Handler())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/metrics")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	var gr api.GetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&gr); err != nil || resp.StatusCode != http.StatusOK || gr.Value != "9" {
-		t.Fatalf("get = %d %+v err=%v", resp.StatusCode, gr, err)
+	body, _ := io.ReadAll(resp.Body)
+
+	for _, line := range []string{
+		`cass_leases_total{result="acquired"} 1`,
+		`cass_leases_total{result="held"} 2`,
+		`cass_leases_total{result="renewed"} 1`,
+		`cass_leases_total{result="expired"} 2`,
+		`cass_leases_total{result="released"} 1`,
+		`cass_commits_total{result="committed",strategy="locking"} 1`,
+		`cass_commits_total{result="rejected",strategy="locking"} 1`,
+	} {
+		if !strings.Contains(string(body), line+"\n") {
+			t.Errorf("metrics missing %q", line)
+		}
 	}
 }
 
-func TestHandlerTTLAndBadInput(t *testing.T) {
-	clk := newFakeClock()
-	srv := httptest.NewServer(NewNode("node-1", 1, clk, ttl, maxLifetime).Handler())
-	defer srv.Close()
-
-	// ttlMs above the default is capped at 500ms.
+// acquireHTTP takes a lease over HTTP and fails the test if it is not granted.
+func acquireHTTP(t *testing.T, url, key, body string) api.LeaseResponse {
+	t.Helper()
 	var lr api.LeaseResponse
-	post(t, srv.URL+"/kv/k/lease", `{"ttlMs":60000}`, &lr)
-	clk.Advance(ttl)
-	var cr api.CommitResponse
-	body := `{"leaseId":"` + lr.LeaseID + `","fencingGeneration":` + strconv.FormatUint(lr.FencingGeneration, 10) +
-		`,"value":"1","requestId":"c7f3-t1-a1-c"}`
-	post(t, srv.URL+"/kv/k/commit-locked", body, &cr)
-	if cr.Result != api.ResultRejected {
-		t.Fatalf("commit after 500ms = %q, want rejected", cr.Result)
+	if code := post(t, url+"/kv/"+key+"/lease", body, &lr); code != http.StatusOK || lr.Result != api.ResultAcquired {
+		t.Fatalf("acquire %s with %s = %d %+v", key, body, code, lr)
 	}
+	return lr
+}
 
-	var e api.ErrorResponse
-	if code := post(t, srv.URL+"/kv/k2/lease", `{"ttlMs":-1}`, &e); code != http.StatusBadRequest {
-		t.Fatalf("negative ttlMs status = %d, want 400", code)
+// commitHTTP sends commit-locked with the given lease and returns the result.
+func commitHTTP(t *testing.T, url, key string, lr api.LeaseResponse, reqID string) string {
+	t.Helper()
+	body := `{"leaseId":"` + lr.LeaseID + `","fencingGeneration":` + strconv.FormatUint(lr.FencingGeneration, 10) +
+		`,"value":"1","requestId":"` + reqID + `"}`
+	var cr api.CommitResponse
+	if code := post(t, url+"/kv/"+key+"/commit-locked", body, &cr); code != http.StatusOK {
+		t.Fatalf("commit on %s: status %d", key, code)
 	}
-	if code := post(t, srv.URL+"/kv/bad$key/lease", `{}`, &e); code != http.StatusBadRequest {
-		t.Fatalf("bad key status = %d, want 400", code)
+	return cr.Result
+}
+
+func getHTTP(t *testing.T, url, key string) api.GetResponse {
+	t.Helper()
+	resp, err := http.Get(url + "/kv/" + key)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code := post(t, srv.URL+"/kv/k/commit-locked", `{"value":"x"}`, &e); code != http.StatusBadRequest {
-		t.Fatalf("missing fields status = %d, want 400", code)
+	defer resp.Body.Close()
+	var g api.GetResponse
+	if err := json.NewDecoder(resp.Body).Decode(&g); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("get %s: status %d err=%v", key, resp.StatusCode, err)
 	}
+	return g
 }
 
 // post sends a JSON body, decodes the reply into dst and returns the status.

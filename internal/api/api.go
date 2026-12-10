@@ -1,7 +1,10 @@
 // Package api holds the wire types frozen in docs/api.md.
 package api
 
-import "regexp"
+import (
+	"path"
+	"regexp"
+)
 
 type Strategy string
 
@@ -34,6 +37,12 @@ var keyRE = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
 
 // ValidKey rejects "." and ".." because URL path cleaning would rewrite them.
 func ValidKey(k string) bool { return k != "." && k != ".." && keyRE.MatchString(k) }
+
+// CanonicalPath reports whether p is already in clean form. http.ServeMux
+// answers an unclean path (/kv//a/commit-occ, /kv/./a) with a redirect to the
+// clean one, so a client that follows it would act on a key it never named.
+// Servers answer such paths with 400 instead.
+func CanonicalPath(p string) bool { return p == path.Clean(p) }
 
 type GetResponse struct {
 	Value   string `json:"value"`

@@ -99,6 +99,22 @@ func TestValidateFailsForExpiredLease(t *testing.T) {
 	}
 }
 
+func TestAcquireCappedByMaxLifetime(t *testing.T) {
+	clk := newFakeClock()
+	m := NewManager(1, clk, 3*time.Second)
+
+	// Ask for a TTL longer than the max lifetime. The lease still dies at 3s.
+	id, gen, _ := m.Acquire("k", 10*time.Second)
+	clk.Advance(3*time.Second - time.Millisecond)
+	if !m.Validate("k", id, gen) {
+		t.Fatal("lease should be alive just before the max lifetime")
+	}
+	clk.Advance(time.Millisecond)
+	if m.Validate("k", id, gen) {
+		t.Fatal("lease must not outlive the max lifetime")
+	}
+}
+
 func TestNewEpochRejectsOldLeases(t *testing.T) {
 	clk := newFakeClock()
 	m1 := NewManager(1, clk, maxLifetime)

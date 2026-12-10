@@ -1,0 +1,8 @@
+{
+  "vnodes": 128,
+  "nodes": [
+    {"id": "node-1", "addr": "node-1:8080"},
+    {"id": "node-2", "addr": "node-2:8080"},
+    {"id": "node-3", "addr": "node-3:8080"}
+  ]
+}

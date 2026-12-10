@@ -90,6 +90,8 @@ func (m *manager) Acquire(key string, ttl time.Duration) (string, uint64, bool) 
 		return "", 0, false
 	}
 
+	// The uint32 counter would wrap after 2^32 acquires in one epoch. No
+	// experiment gets near that, so there is no check for it.
 	m.counter++
 	gen := Generation(m.epoch, m.counter)
 	l := &leaseRecord{

@@ -5,7 +5,10 @@ import (
 	"hash/fnv"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/wal"
 )
 
 func TestMissingKeyIsEmptyAtVersionZero(t *testing.T) {
@@ -17,24 +20,26 @@ func TestMissingKeyIsEmptyAtVersionZero(t *testing.T) {
 func TestAlwaysBumpsVersionByOne(t *testing.T) {
 	st := New()
 	for i := uint64(1); i <= 3; i++ {
-		if e, ok := st.Commit("k0", fmt.Sprint(i), Always); !ok || e.Version != i {
-			t.Fatalf("write %d: %+v %v", i, e, ok)
+		out, err := st.Commit("k0", fmt.Sprint(i), reqID(i), Always)
+		if err != nil || out.Result != "committed" || out.Entry.Version != i {
+			t.Fatalf("write %d: %+v err=%v", i, out, err)
 		}
 	}
 }
 
 func TestAtVersion(t *testing.T) {
 	st := New()
-	if _, ok := st.Commit("k0", "x", AtVersion(1)); ok {
-		t.Fatal("wrote with expected 1 on a missing key")
+	out, err := st.Commit("k0", "x", "r0", AtVersion(1))
+	if err != nil || out.Result != "conflict" {
+		t.Fatalf("wrong-version write: got %+v err=%v, want conflict", out, err)
 	}
-	e, ok := st.Commit("k0", "a", AtVersion(0))
-	if !ok || e != (Entry{"a", 1}) {
-		t.Fatalf("create: %+v %v", e, ok)
+	out, err = st.Commit("k0", "a", "r1", AtVersion(0))
+	if err != nil || out.Result != "committed" || out.Entry != (wal.Entry{Value: "a", Version: 1}) {
+		t.Fatalf("create: %+v err=%v", out, err)
 	}
-	e, ok = st.Commit("k0", "b", AtVersion(0))
-	if ok || e != (Entry{"a", 1}) {
-		t.Fatalf("stale create: %+v %v, want current entry and no write", e, ok)
+	out, err = st.Commit("k0", "b", "r2", AtVersion(0))
+	if err != nil || out.Result != "conflict" || out.Entry != (wal.Entry{Value: "a", Version: 1}) {
+		t.Fatalf("stale create: %+v err=%v, want current entry and conflict", out, err)
 	}
 	if got := st.Get("k0"); got != (Entry{"a", 1}) {
 		t.Fatalf("stale write changed state: %+v", got)
@@ -54,10 +59,10 @@ func TestStripeMatchesFNV1a(t *testing.T) {
 
 func TestRefusedCheckSeesCurrentEntryAndWritesNothing(t *testing.T) {
 	st := New()
-	st.Commit("k0", "a", Always)
-	var seen Entry
-	st.Commit("k0", "b", func(cur Entry) bool { seen = cur; return false })
-	if seen != (Entry{"a", 1}) {
+	st.Commit("k0", "a", "r0", Always)
+	var seen wal.Entry
+	st.Commit("k0", "b", "r1", func(cur wal.Entry) string { seen = cur; return "conflict" })
+	if seen != (wal.Entry{Value: "a", Version: 1}) {
 		t.Fatalf("check saw %+v, want the current entry", seen)
 	}
 	if got := st.Get("k0"); got != (Entry{"a", 1}) {
@@ -71,6 +76,7 @@ func TestRefusedCheckSeesCurrentEntryAndWritesNothing(t *testing.T) {
 func TestConcurrentOCCIncrementIsExact(t *testing.T) {
 	st := New()
 	const workers, each = 32, 200
+	var seq atomic.Uint64
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
@@ -80,7 +86,8 @@ func TestConcurrentOCCIncrementIsExact(t *testing.T) {
 				for {
 					cur := st.Get("hot")
 					n, _ := strconv.Atoi(cur.Value)
-					if _, ok := st.Commit("hot", strconv.Itoa(n+1), AtVersion(cur.Version)); ok {
+					out, _ := st.Commit("hot", strconv.Itoa(n+1), reqID(seq.Add(1)), AtVersion(cur.Version))
+					if out.Result == "committed" {
 						break
 					}
 				}
@@ -96,13 +103,14 @@ func TestConcurrentOCCIncrementIsExact(t *testing.T) {
 
 func TestKeysAreIndependent(t *testing.T) {
 	st := New()
+	var seq atomic.Uint64
 	var wg sync.WaitGroup
 	for k := 0; k < 64; k++ {
 		wg.Add(1)
 		go func(k int) {
 			defer wg.Done()
 			for i := 0; i < 50; i++ {
-				st.Commit(fmt.Sprintf("k%d", k), "v", Always)
+				st.Commit(fmt.Sprintf("k%d", k), "v", reqID(seq.Add(1)), Always)
 			}
 		}(k)
 	}
@@ -113,3 +121,24 @@ func TestKeysAreIndependent(t *testing.T) {
 		}
 	}
 }
+
+// When a WAL is attached, Commit deduplicates repeat requestIds without
+// re-applying the write. This mirrors node-level test cases but keeps the
+// focus on the store+wal glue.
+func TestCommitDedupeWithWAL(t *testing.T) {
+	w := wal.NewInMemory()
+	st := NewWithWAL(w)
+	out1, err := st.Commit("k", "v", "r1", Always)
+	if err != nil || out1.Entry.Version != 1 {
+		t.Fatalf("first: %+v err=%v", out1, err)
+	}
+	out2, err := st.Commit("k", "v", "r1", Always)
+	if err != nil || !out2.Deduped || out2.Entry.Version != 1 {
+		t.Fatalf("second: %+v err=%v", out2, err)
+	}
+	if got := st.Get("k"); got.Version != 1 {
+		t.Fatalf("version advanced to %d after dedup", got.Version)
+	}
+}
+
+func reqID(n uint64) string { return "t-" + strconv.FormatUint(n, 10) }

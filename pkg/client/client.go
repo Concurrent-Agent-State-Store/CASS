@@ -175,8 +175,9 @@ const (
 	// Safe to resend (with a new attemptId for OCC, same one for commits).
 	Retryable FailureClass = iota
 	// Unknown: the request was fully sent but we got no useful response.
-	// Only a commit can resolve this, by retrying with the same requestId
-	// once #4 lands dedup.
+	// Safe to resolve by retrying with the same requestId: #4's dedup table
+	// returns the recorded outcome if the write did land, or evaluates the
+	// commit if it did not.
 	Unknown
 	// Bug: a 4xx that says the caller is wrong. Not retryable.
 	Bug

@@ -23,7 +23,7 @@ func TestParseFlagsAccepts(t *testing.T) {
 		{[]string{"--strategy=occ", "--port=9001", "--node-id=n2"}, node.Config{Strategy: api.OCC, NodeID: "n2", Epoch: 1}, 9001},
 		{[]string{"--strategy", "occ", "--port", "65535"}, node.Config{Strategy: api.OCC, NodeID: "node-1", Epoch: 1}, 65535},
 	} {
-		cfg, port, err := parseFlags(tc.args, io.Discard)
+		cfg, _, port, err := parseFlags(tc.args, io.Discard)
 		if err != nil {
 			t.Errorf("%v: %v", tc.args, err)
 			continue
@@ -45,7 +45,7 @@ func TestParseFlagsWithShards(t *testing.T) {
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good.json")
 	os.WriteFile(good, []byte(`{"nodes":[{"id":"node-1","addr":"127.0.0.1:8081"},{"id":"node-2","addr":"127.0.0.1:8082"}]}`), 0o644)
-	cfg, _, err := parseFlags([]string{"--strategy", "occ", "--shards", good, "--node-id", "node-2"}, io.Discard)
+	cfg, _, _, err := parseFlags([]string{"--strategy", "occ", "--shards", good, "--node-id", "node-2"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,12 +53,12 @@ func TestParseFlagsWithShards(t *testing.T) {
 		t.Fatalf("Shards not loaded: %+v", cfg.Shards)
 	}
 
-	_, _, err = parseFlags([]string{"--strategy", "occ", "--shards", good, "--node-id", "missing"}, io.Discard)
+	_, _, _, err = parseFlags([]string{"--strategy", "occ", "--shards", good, "--node-id", "missing"}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "not in --shards") {
 		t.Fatalf("missing node-id in map: err %v", err)
 	}
 
-	_, _, err = parseFlags([]string{"--strategy", "occ", "--shards", "/nonexistent.json"}, io.Discard)
+	_, _, _, err = parseFlags([]string{"--strategy", "occ", "--shards", "/nonexistent.json"}, io.Discard)
 	if err == nil {
 		t.Fatal("missing shard file accepted")
 	}
@@ -67,7 +67,7 @@ func TestParseFlagsWithShards(t *testing.T) {
 // --data-dir is created if it doesn't exist.
 func TestParseFlagsCreatesDataDir(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sub", "data")
-	_, _, err := parseFlags([]string{"--strategy", "occ", "--data-dir", dir}, io.Discard)
+	_, _, _, err := parseFlags([]string{"--strategy", "occ", "--data-dir", dir}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestParseFlagsRejects(t *testing.T) {
 		{[]string{"--strategy", "occ", "extra"}, "unexpected arguments"},
 		{[]string{"--nope"}, "flag provided but not defined"},
 	} {
-		_, _, err := parseFlags(tc.args, io.Discard)
+		_, _, _, err := parseFlags(tc.args, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 			t.Errorf("%v: err %v, want one containing %q", tc.args, err, tc.wantErr)
 		}
@@ -110,14 +110,14 @@ func TestParseFlagsPrintsEachErrorOnce(t *testing.T) {
 		{[]string{"--strategy", "occ", "--port", "0"}, false},
 	} {
 		var out strings.Builder
-		_, _, err := parseFlags(tc.args, &out)
+		_, _, _, err := parseFlags(tc.args, &out)
 		printed := out.Len() > 0
 		if printed != tc.wantPrinted || errors.Is(err, errReported) != tc.wantPrinted {
 			t.Errorf("%v: printed=%v errReported=%v, want both %v", tc.args, printed, errors.Is(err, errReported), tc.wantPrinted)
 		}
 	}
 	var out strings.Builder
-	if _, _, err := parseFlags([]string{"-h"}, &out); !errors.Is(err, flag.ErrHelp) || out.Len() == 0 {
+	if _, _, _, err := parseFlags([]string{"-h"}, &out); !errors.Is(err, flag.ErrHelp) || out.Len() == 0 {
 		t.Errorf("-h: err %v, printed %d bytes; want flag.ErrHelp and usage", err, out.Len())
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -287,6 +288,24 @@ func TestTTLIsCappedAtServerDefault(t *testing.T) {
 	}
 }
 
+func TestHugeTTLIsCappedWithoutOverflow(t *testing.T) {
+	// converted to a Duration in ns, these wrap around to 1ms and to -1ms
+	for _, ttlMs := range []int64{288230376151711745, math.MaxInt64} {
+		h := start(t, api.Locking)
+		if a := h.acquire("k0", ttlMs); a.Result != api.ResultAcquired {
+			t.Fatalf("ttlMs %d: acquire %+v", ttlMs, a)
+		}
+		h.clock.Advance(499 * time.Millisecond)
+		if r := h.acquire("k0", 0); r.Result != api.ResultHeld {
+			t.Fatalf("ttlMs %d: at 499ms %+v, want held", ttlMs, r)
+		}
+		h.clock.Advance(1 * time.Millisecond)
+		if r := h.acquire("k0", 0); r.Result != api.ResultAcquired {
+			t.Fatalf("ttlMs %d: at 500ms %+v, want acquired", ttlMs, r)
+		}
+	}
+}
+
 func TestLockedCommitHappyPathAndFencing(t *testing.T) {
 	h := start(t, api.Locking)
 	a := h.acquire("k0", 0)
@@ -422,6 +441,67 @@ func TestStrictBodiesOnOtherEndpoints(t *testing.T) {
 	}
 	if code := lock.rawPost("/kv/k0/lease", ""); code != 200 {
 		t.Errorf("lease with empty body: status %d, want 200", code)
+	}
+}
+
+// encoding/json matches names without regard to case, so "VALUE" must be
+// checked by the server or it would overwrite "value".
+func TestCommitFieldNamesMatchExactly(t *testing.T) {
+	base := start(t, api.Baseline)
+	occ := start(t, api.OCC)
+	lock := start(t, api.Locking)
+	a := lock.acquire("k0", 0)
+	// each case has its own requestId, so a wrongly accepted case cannot
+	// make a later case fail as a reused requestId instead
+	locked := fmt.Sprintf(`{"leaseId":%q,"fencingGeneration":%d,"value":"1","requestId":`, a.LeaseID, a.FencingGeneration)
+	cases := []struct {
+		name       string
+		h          *harness
+		path, body string
+	}{
+		{"put with VALUE", base, "/kv/k0/put", `{"value":"1","requestId":"r1","VALUE":"999"}`},
+		{"put with RequestId", base, "/kv/k0/put", `{"value":"1","requestId":"r2","RequestId":"r9"}`},
+		{"commit-occ with VALUE", occ, "/kv/k0/commit-occ", `{"expectedVersion":0,"value":"1","requestId":"r3","VALUE":"999"}`},
+		{"commit-occ with ExpectedVersion", occ, "/kv/k0/commit-occ", `{"expectedVersion":0,"value":"1","requestId":"r4","ExpectedVersion":5}`},
+		{"commit-locked with VALUE", lock, "/kv/k0/commit-locked", locked + `"r5","VALUE":"999"}`},
+		{"commit-locked with LeaseID", lock, "/kv/k0/commit-locked", locked + `"r6","LeaseID":"x"}`},
+		{"null put body", base, "/kv/k0/put", `null`},
+		{"null commit-occ body", occ, "/kv/k0/commit-occ", `null`},
+		{"null commit-locked body", lock, "/kv/k0/commit-locked", `null`},
+	}
+	for _, c := range cases {
+		if code := c.h.rawPost(c.path, c.body); code != 400 {
+			t.Errorf("%s: status %d, want 400", c.name, code)
+		}
+		if g := c.h.get("k0"); g.Version != 0 {
+			t.Errorf("%s: a rejected request wrote to k0: %+v", c.name, g)
+		}
+	}
+}
+
+func TestLeaseFieldNamesMatchExactly(t *testing.T) {
+	h := start(t, api.Locking)
+	bad := []string{`{"TTLMS":100}`, `{"ttlms":100}`, `null`}
+	for _, body := range bad {
+		if code := h.rawPost("/kv/k0/lease", body); code != 400 {
+			t.Errorf("acquire with %s: status %d, want 400", body, code)
+		}
+	}
+	// the bad calls must not have taken the lease
+	a := h.acquire("k0", 0)
+	if a.Result != api.ResultAcquired {
+		t.Fatalf("acquire after bad bodies: %+v, want acquired", a)
+	}
+	h.clock.Advance(400 * time.Millisecond)
+	for _, body := range bad {
+		if code := h.rawPost("/kv/k0/lease/"+a.LeaseID+"/renew", body); code != 400 {
+			t.Errorf("renew with %s: status %d, want 400", body, code)
+		}
+	}
+	// the bad renews must not have extended the lease past 500ms
+	h.clock.Advance(100 * time.Millisecond)
+	if r := h.renew("k0", a.LeaseID); r != api.ResultExpired {
+		t.Fatalf("renew at 500ms: %s, want expired", r)
 	}
 }
 

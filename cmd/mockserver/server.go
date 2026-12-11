@@ -236,11 +236,11 @@ func (s *Server) ttlFrom(r *http.Request) (time.Duration, error) {
 	if err != nil {
 		return 0, err
 	}
-	ttl := time.Duration(req.TTLMs) * time.Millisecond
-	if ttl == 0 || ttl > s.cfg.LeaseTTL {
-		ttl = s.cfg.LeaseTTL
+	// Compare in milliseconds first: converting a huge ttlMs to a Duration overflows.
+	if req.TTLMs == 0 || req.TTLMs > s.cfg.LeaseTTL.Milliseconds() {
+		return s.cfg.LeaseTTL, nil
 	}
-	return ttl, nil
+	return time.Duration(req.TTLMs) * time.Millisecond, nil
 }
 
 func minTime(a, b time.Time) time.Time {

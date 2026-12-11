@@ -1,5 +1,6 @@
 // Package node serves the docs/api.md HTTP API for one storage node on top of
-// internal/store. It runs baseline or OCC; lease endpoints answer rejected.
+// internal/store. It runs baseline, OCC or locking. Under locking the lease
+// endpoints and commit-locked use internal/lease.
 package node
 
 import (
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/lease"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/metrics"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/store"
@@ -39,21 +41,35 @@ type Config struct {
 	// WAL records into it, and passes it here so node.New uses that one
 	// (instead of creating a fresh empty store) when serving.
 	Store *store.Store
+
+	// Locking only. LeaseTTL is the default and maximum lease TTL (0 means 5s).
+	// LeaseMaxLifetime caps a lease from acquisition (0 means 120s). Clock is
+	// the authority on lease expiry; nil means the real clock.
+	LeaseTTL         time.Duration
+	LeaseMaxLifetime time.Duration
+	Clock            lease.Clock
 }
 
 type Server struct {
-	cfg   Config
-	store *store.Store
-	log   *slog.Logger
-	reg   *prometheus.Registry
-	m     *metrics.Server
-	ring  *shard.Ring // nil when Shards is nil
+	cfg    Config
+	store  *store.Store
+	log    *slog.Logger
+	reg    *prometheus.Registry
+	m      *metrics.Server
+	ring   *shard.Ring   // nil when Shards is nil
+	leases lease.Manager // nil unless the strategy is locking
 }
 
 func New(cfg Config) *Server {
 	log := cfg.Logger
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
+	}
+	if cfg.LeaseTTL == 0 {
+		cfg.LeaseTTL = 5 * time.Second
+	}
+	if cfg.LeaseMaxLifetime == 0 {
+		cfg.LeaseMaxLifetime = 120 * time.Second
 	}
 	reg := prometheus.NewRegistry()
 	st := cfg.Store
@@ -73,6 +89,12 @@ func New(cfg Config) *Server {
 		// Report the real post-bump epoch, not the hardcoded 1 from Config.
 		s.cfg.Epoch = cfg.WAL.Epoch()
 	}
+	// A new manager holds no leases. It uses s.cfg.Epoch, which comes from
+	// the WAL when there is one. The WAL bumps the epoch on every restart,
+	// so every lease from before a crash fails Validate.
+	if cfg.Strategy == api.Locking {
+		s.leases = lease.NewManager(s.cfg.Epoch, cfg.Clock, cfg.LeaseMaxLifetime)
+	}
 	return s
 }
 
@@ -86,9 +108,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /kv/{key}/put", s.route("put", s.handlePut))
 	mux.HandleFunc("POST /kv/{key}/commit-occ", s.route("commit_occ", s.handleCommitOCC))
 	mux.HandleFunc("POST /kv/{key}/commit-locked", s.route("commit_locked", s.handleCommitLocked))
-	mux.HandleFunc("POST /kv/{key}/lease", s.route("lease_acquire", s.leaseBodyRejected))
-	mux.HandleFunc("POST /kv/{key}/lease/{leaseId}/renew", s.route("lease_renew", s.leaseBodyRejected))
-	mux.HandleFunc("DELETE /kv/{key}/lease/{leaseId}", s.route("lease_release", s.leaseRejected))
+	mux.HandleFunc("POST /kv/{key}/lease", s.route("lease_acquire", s.handleAcquire))
+	mux.HandleFunc("POST /kv/{key}/lease/{leaseId}/renew", s.route("lease_renew", s.handleRenew))
+	mux.HandleFunc("DELETE /kv/{key}/lease/{leaseId}", s.route("lease_release", s.handleRelease))
 	mux.HandleFunc("GET /healthz", s.route("healthz", s.handleHealthz))
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
 	// Requests that never reach route() (unclean paths, 404, 405) are logged
@@ -211,6 +233,12 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		if rep.status == http.StatusOK && !rep.deduped && (op == "put" || op == "commit_occ" || op == "commit_locked") {
 			s.m.Commits.WithLabelValues(rep.result, strategy).Inc()
 		}
+		// Only a locking node has lease results. Elsewhere lease calls answer
+		// rejected, which is not a cass_leases_total label.
+		isLeaseOp := op == "lease_acquire" || op == "lease_renew" || op == "lease_release"
+		if rep.status == http.StatusOK && isLeaseOp && s.leases != nil {
+			s.m.Leases.WithLabelValues(rep.result).Inc()
+		}
 
 		attrs := []slog.Attr{
 			slog.String("op", op),
@@ -310,8 +338,6 @@ func walCommitReply(out wal.Outcome, requestID string) reply {
 	return r
 }
 
-// handleCommitLocked validates the body like any commit but always rejects:
-// this node serves no leases.
 func (s *Server) handleCommitLocked(r *http.Request) reply {
 	var req api.CommitLockedRequest
 	if err := api.DecodeBody(r.Body, &req, false, "leaseId", "fencingGeneration", "value", "requestId"); err != nil {
@@ -320,18 +346,80 @@ func (s *Server) handleCommitLocked(r *http.Request) reply {
 	if req.RequestID == "" {
 		return badRequest("requestId is required")
 	}
-	return commitReply(api.ResultRejected, s.store.Get(r.PathValue("key")), req.RequestID)
+	key := r.PathValue("key")
+	if s.leases == nil {
+		return commitReply(api.ResultRejected, s.store.Get(key), req.RequestID)
+	}
+	// Validate runs inside Commit, under the key's store lock. No read or write
+	// of this key can land between the lease check and the write. An agent
+	// reads only after it acquires, so even if the lease expires right after
+	// Validate, the next holder's read waits for this write.
+	// With a WAL, a retry of a requestId that already committed is answered
+	// from the dedup table before this check runs, so it still gets committed
+	// even if the lease has expired since.
+	out, err := s.store.Commit(key, req.Value, req.RequestID, func(wal.Entry) string {
+		if s.leases.Validate(key, req.LeaseID, req.FencingGeneration) {
+			return api.ResultCommitted
+		}
+		return api.ResultRejected
+	})
+	if err != nil {
+		return s.commitError(err, req.RequestID)
+	}
+	return walCommitReply(out, req.RequestID)
 }
 
-// leaseBodyRejected validates an acquire or renew body like a locking node
-// would, then rejects: this node serves no leases.
-func (s *Server) leaseBodyRejected(r *http.Request) reply {
-	if _, err := api.DecodeLeaseBody(r.Body); err != nil {
+func (s *Server) handleAcquire(r *http.Request) reply {
+	req, err := api.DecodeLeaseBody(r.Body)
+	if err != nil {
 		return badRequest("bad body: %v", err)
 	}
-	return s.leaseRejected(r)
+	if s.leases == nil {
+		return leaseResult(api.ResultRejected)
+	}
+	id, gen, ok := s.leases.Acquire(r.PathValue("key"), s.leaseTTL(req.TTLMs))
+	if !ok {
+		return reply{status: http.StatusOK, body: api.LeaseResponse{Result: api.ResultHeld}, result: api.ResultHeld}
+	}
+	body := api.LeaseResponse{Result: api.ResultAcquired, LeaseID: id, FencingGeneration: gen}
+	return reply{status: http.StatusOK, body: body, result: api.ResultAcquired}
 }
 
-func (s *Server) leaseRejected(*http.Request) reply {
-	return reply{status: http.StatusOK, body: api.ResultResponse{Result: api.ResultRejected}, result: api.ResultRejected}
+func (s *Server) handleRenew(r *http.Request) reply {
+	req, err := api.DecodeLeaseBody(r.Body)
+	if err != nil {
+		return badRequest("bad body: %v", err)
+	}
+	if s.leases == nil {
+		return leaseResult(api.ResultRejected)
+	}
+	if !s.leases.Renew(r.PathValue("key"), r.PathValue("leaseId"), s.leaseTTL(req.TTLMs)) {
+		return leaseResult(api.ResultExpired)
+	}
+	return leaseResult(api.ResultRenewed)
+}
+
+func (s *Server) handleRelease(r *http.Request) reply {
+	if s.leases == nil {
+		return leaseResult(api.ResultRejected)
+	}
+	if !s.leases.Release(r.PathValue("key"), r.PathValue("leaseId")) {
+		return leaseResult(api.ResultExpired)
+	}
+	return leaseResult(api.ResultReleased)
+}
+
+// leaseTTL applies the ttlMs rule: 0 or anything above --lease-ttl means
+// --lease-ttl. It compares in milliseconds first, because converting a huge
+// ttlMs to a Duration would overflow.
+func (s *Server) leaseTTL(ttlMs int64) time.Duration {
+	if ttlMs == 0 || ttlMs > s.cfg.LeaseTTL.Milliseconds() {
+		return s.cfg.LeaseTTL
+	}
+	return time.Duration(ttlMs) * time.Millisecond
+}
+
+// leaseResult answers a lease call whose body is just a result string.
+func leaseResult(result string) reply {
+	return reply{status: http.StatusOK, body: api.ResultResponse{Result: result}, result: result}
 }

@@ -178,12 +178,14 @@ type storageOpts struct {
 func parseFlags(args []string, out io.Writer) (node.Config, storageOpts, int, error) {
 	fs := flag.NewFlagSet("storage", flag.ContinueOnError)
 	fs.SetOutput(out)
-	strategy := fs.String("strategy", "", "baseline or occ (required)")
+	strategy := fs.String("strategy", "", "baseline, occ or locking (required)")
 	port := fs.Int("port", 8080, "HTTP port")
 	nodeID := fs.String("node-id", "node-1", "node ID reported by /healthz and in logs; must appear in --shards when set")
 	shardsPath := fs.String("shards", "", "path to shard map JSON; when empty, the node owns every key and never answers 421 (single-node default used by the bash demo)")
 	dataDir := fs.String("data-dir", "", "directory for the WAL and epoch file; when empty the node runs in-memory only (no durability, no dedup)")
 	fsync := fs.Bool("fsync", true, "fsync the WAL before acknowledging a commit (docs/api.md section 7)")
+	leaseTTL := fs.Duration("lease-ttl", 5*time.Second, "default and maximum lease TTL (locking only)")
+	leaseMax := fs.Duration("lease-max-lifetime", 120*time.Second, "maximum lease lifetime from acquisition (locking only)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return node.Config{}, storageOpts{}, 0, err
@@ -196,10 +198,11 @@ func parseFlags(args []string, out io.Writer) (node.Config, storageOpts, int, er
 
 	st, valid := api.ParseStrategy(*strategy)
 	if !valid {
-		return node.Config{}, storageOpts{}, 0, errors.New("--strategy must be baseline or occ")
+		return node.Config{}, storageOpts{}, 0, errors.New("--strategy must be baseline, occ or locking")
 	}
-	if st == api.Locking {
-		return node.Config{}, storageOpts{}, 0, errors.New("--strategy locking is not supported by the storage node yet")
+	// Under 1ms, every request's ttlMs would be above the cap.
+	if *leaseTTL < time.Millisecond || *leaseMax < time.Millisecond {
+		return node.Config{}, storageOpts{}, 0, errors.New("--lease-ttl and --lease-max-lifetime must be at least 1ms")
 	}
 	if *port < 1 || *port > 65535 {
 		return node.Config{}, storageOpts{}, 0, errors.New("--port must be between 1 and 65535")
@@ -208,7 +211,7 @@ func parseFlags(args []string, out io.Writer) (node.Config, storageOpts, int, er
 		return node.Config{}, storageOpts{}, 0, errors.New("--node-id must not be empty")
 	}
 
-	cfg := node.Config{Strategy: st, NodeID: *nodeID, Epoch: 1}
+	cfg := node.Config{Strategy: st, NodeID: *nodeID, Epoch: 1, LeaseTTL: *leaseTTL, LeaseMaxLifetime: *leaseMax}
 	if *shardsPath != "" {
 		m, err := shard.Load(*shardsPath)
 		if err != nil {

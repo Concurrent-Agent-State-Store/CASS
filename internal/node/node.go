@@ -4,6 +4,7 @@ package node
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/metrics"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/shard"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/store"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/wal"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -26,6 +28,17 @@ type Config struct {
 	// Shards is the cluster's shard map. Nil means the node owns every key
 	// (single-node mode, used by tests and the single-node demo).
 	Shards *shard.Map
+
+	// WAL is the write-ahead log + dedup manager. Nil means the store runs
+	// in-memory only (no durability, no dedup) — used by tests and the
+	// single-node bash demo. When non-nil, the server also reads Epoch from
+	// the manager instead of Config.Epoch.
+	WAL *wal.Manager
+
+	// Store is an optional pre-built store. cmd/storage builds one, replays
+	// WAL records into it, and passes it here so node.New uses that one
+	// (instead of creating a fresh empty store) when serving.
+	Store *store.Store
 }
 
 type Server struct {
@@ -43,12 +56,29 @@ func New(cfg Config) *Server {
 		log = slog.New(slog.DiscardHandler)
 	}
 	reg := prometheus.NewRegistry()
-	s := &Server{cfg: cfg, store: store.New(), log: log, reg: reg, m: metrics.NewServer(reg)}
+	st := cfg.Store
+	if st == nil {
+		st = store.NewWithWAL(cfg.WAL)
+	} else if cfg.WAL != nil {
+		st.AttachWAL(cfg.WAL)
+	}
+	s := &Server{cfg: cfg, store: st, log: log, reg: reg, m: metrics.NewServer(reg)}
 	if cfg.Shards != nil {
 		s.ring = shard.NewRing(cfg.Shards)
 	}
+	if cfg.WAL != nil {
+		// Wire the fsync-duration metric observer through the manager so
+		// wal has no prometheus dep. See docs/api.md section 4.
+		cfg.WAL.SetFsyncMetricObserver(func(sec float64) { s.m.WALFsync.Observe(sec) })
+		// Report the real post-bump epoch, not the hardcoded 1 from Config.
+		s.cfg.Epoch = cfg.WAL.Epoch()
+	}
 	return s
 }
+
+// Store exposes the internal store so cmd/storage can replay WAL records
+// into the in-memory map before serving.
+func (s *Server) Store() *store.Store { return s.store }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -107,6 +137,10 @@ type reply struct {
 	result    string
 	version   *uint64
 	requestID string
+	// deduped is true when a 200 came from the dedup table rather than a
+	// fresh evaluation; docs/api.md §4 says those must not re-increment
+	// cass_commits_total.
+	deduped bool
 	// headers added to the response, used for X-Owner / X-Owner-Id on 421.
 	headers map[string]string
 }
@@ -174,7 +208,7 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		latency := time.Since(start)
 		s.m.Requests.WithLabelValues(op, rep.result, strategy).Inc()
 		s.m.Duration.WithLabelValues(op, strategy).Observe(latency.Seconds())
-		if rep.status == http.StatusOK && (op == "put" || op == "commit_occ" || op == "commit_locked") {
+		if rep.status == http.StatusOK && !rep.deduped && (op == "put" || op == "commit_occ" || op == "commit_locked") {
 			s.m.Commits.WithLabelValues(rep.result, strategy).Inc()
 		}
 
@@ -219,8 +253,11 @@ func (s *Server) handlePut(r *http.Request) reply {
 	if s.cfg.Strategy != api.Baseline {
 		return commitReply(api.ResultRejected, s.store.Get(key), req.RequestID)
 	}
-	e, _ := s.store.Commit(key, req.Value, store.Always)
-	return commitReply(api.ResultCommitted, e, req.RequestID)
+	out, err := s.store.Commit(key, req.Value, req.RequestID, store.Always)
+	if err != nil {
+		return s.commitError(err, req.RequestID)
+	}
+	return walCommitReply(out, req.RequestID)
 }
 
 func (s *Server) handleCommitOCC(r *http.Request) reply {
@@ -235,11 +272,42 @@ func (s *Server) handleCommitOCC(r *http.Request) reply {
 	if s.cfg.Strategy != api.OCC {
 		return commitReply(api.ResultRejected, s.store.Get(key), req.RequestID)
 	}
-	e, ok := s.store.Commit(key, req.Value, store.AtVersion(req.ExpectedVersion))
-	if !ok {
-		return commitReply(api.ResultConflict, e, req.RequestID)
+	out, err := s.store.Commit(key, req.Value, req.RequestID, store.AtVersion(req.ExpectedVersion))
+	if err != nil {
+		return s.commitError(err, req.RequestID)
 	}
-	return commitReply(api.ResultCommitted, e, req.RequestID)
+	return walCommitReply(out, req.RequestID)
+}
+
+// commitError maps wal errors to the HTTP status docs/api.md section 1.1
+// and section 2.1 require: ErrReusedRequest -> 400, anything else -> 503.
+func (s *Server) commitError(err error, requestID string) reply {
+	if errors.Is(err, wal.ErrReusedRequest) {
+		return reply{
+			status:    http.StatusBadRequest,
+			body:      api.ErrorResponse{Error: "requestId reused with a different request"},
+			result:    "bad_request",
+			requestID: requestID,
+		}
+	}
+	return reply{
+		status:    http.StatusServiceUnavailable,
+		body:      api.ErrorResponse{Error: fmt.Sprintf("wal: %v", err)},
+		result:    "unavailable",
+		requestID: requestID,
+	}
+}
+
+// walCommitReply converts a wal.Outcome into the HTTP 200 reply. Dedup hits
+// surface with the same result the original commit recorded; rejects carry
+// whatever result the strategy's check returned (conflict/rejected). The
+// Deduped flag rides on reply so route() can suppress a second
+// cass_commits_total increment (docs/api.md §4).
+func walCommitReply(out wal.Outcome, requestID string) reply {
+	e := store.Entry{Value: out.Entry.Value, Version: out.Entry.Version}
+	r := commitReply(out.Result, e, requestID)
+	r.deduped = out.Deduped
+	return r
 }
 
 // handleCommitLocked validates the body like any commit but always rejects:

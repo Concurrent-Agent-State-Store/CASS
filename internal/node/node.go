@@ -48,6 +48,12 @@ type Config struct {
 	LeaseTTL         time.Duration
 	LeaseMaxLifetime time.Duration
 	Clock            lease.Clock
+
+	// DropResponse is the lost-response fault for issue #9. It is called
+	// after a commit endpoint answers 200, when the write is already done.
+	// If it returns true the node closes the connection without replying.
+	// Nil means never drop.
+	DropResponse func() bool
 }
 
 type Server struct {
@@ -220,17 +226,27 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		default:
 			rep = h(r)
 		}
-		for k, v := range rep.headers {
-			w.Header().Set(k, v)
+		// Lost-response fault: only a commit that answered 200, so the write
+		// (or the dedup answer) already happened and a retry with the same
+		// requestId gets the recorded result.
+		dropped := false
+		if s.cfg.DropResponse != nil && isCommit(op) && rep.status == http.StatusOK && s.cfg.DropResponse() {
+			dropped = closeWithoutReply(w)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(rep.status)
-		_ = json.NewEncoder(w).Encode(rep.body)
+		if !dropped {
+			for k, v := range rep.headers {
+				w.Header().Set(k, v)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(rep.status)
+			_ = json.NewEncoder(w).Encode(rep.body)
+		}
 
+		// The metrics still count a dropped commit: the write happened.
 		latency := time.Since(start)
 		s.m.Requests.WithLabelValues(op, rep.result, strategy).Inc()
 		s.m.Duration.WithLabelValues(op, strategy).Observe(latency.Seconds())
-		if rep.status == http.StatusOK && !rep.deduped && (op == "put" || op == "commit_occ" || op == "commit_locked") {
+		if rep.status == http.StatusOK && !rep.deduped && isCommit(op) {
 			s.m.Commits.WithLabelValues(rep.result, strategy).Inc()
 		}
 		// Only a locking node has lease results. Elsewhere lease calls answer
@@ -251,8 +267,33 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		if rep.version != nil {
 			attrs = append(attrs, slog.Uint64("version", *rep.version))
 		}
+		if dropped {
+			attrs = append(attrs, slog.Bool("dropped", true))
+		}
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "request", attrs...)
 	}
+}
+
+// isCommit is true for the three endpoints that write a key.
+func isCommit(op string) bool {
+	return op == "put" || op == "commit_occ" || op == "commit_locked"
+}
+
+// closeWithoutReply takes over the connection and closes it before any
+// response bytes are sent, so the client sees the connection drop after its
+// request went out. It returns false if the connection cannot be taken over
+// (not HTTP/1.1); the caller then replies normally.
+func closeWithoutReply(w http.ResponseWriter) bool {
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		return false
+	}
+	conn, _, err := hj.Hijack()
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
 }
 
 func (s *Server) handleGet(r *http.Request) reply {

@@ -248,7 +248,7 @@ A run is reproducible from the `run-<run>-<clientId>.json` file written beside e
 
 For the comparison to be fair, hold these constant across strategies: `--agents`, `--keys`, `--hot-key-p`, the think-time distribution, `--duration`, and `--txn-timeout`. Change only `--strategy`.
 
-Fault injection for issue #9 is built in: `--crash-agent-after` stops an agent mid-think, and `--rogue-renewer` makes an agent renew its lease forever without committing, to exercise the max-lifetime cap. They are mutually exclusive.
+Fault injection for issue #9 is built in: `--crash-agent-after` stops agent 0 inside a transaction, holding its lease under locking and between read and commit under OCC (if the time passes between transactions, the agent starts one more and stops at its first check). `--rogue-renewer` (locking only) makes agent 0 renew its lease forever without committing, to exercise the max-lifetime cap; it starts before the other agents so it holds the key first, and when the node answers `expired` it logs `lease_expired`, abandons, and starts again. They are mutually exclusive. The storage node's `--drop-response-prob` loses commit replies. `scripts/faults/run_all.sh` runs every scenario and `tools/faultstats` measures them; see docs/plan-9-faults.md.
 
 The full sweep definitions (E1 to E4), the EC2 deployment, and the plots are issue #12.
 

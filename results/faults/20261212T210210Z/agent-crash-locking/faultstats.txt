@@ -1,0 +1,5 @@
+strategy locking, 1 history file(s), 1849 events, 36 commits
+crash: 9f30ed6d-agent-0 on k0, lease free after 2007 ms, 23 commits by others after
+retried requestIds 0 (answered 0), commit_unknown events 0
+unavailableMs 0
+PASS

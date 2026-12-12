@@ -1,0 +1,23 @@
+{
+  "strategy": "occ",
+  "files": 1,
+  "events": 398,
+  "commits": 42,
+  "crashes": [
+    {
+      "file": "results/faults/20261212T210210Z/agent-crash-occ/history-agent-crash-occ-d7669e18.jsonl",
+      "agent": "d7669e18-agent-0",
+      "key": "k0",
+      "at": 1797109341242,
+      "leaseFreeMs": -1,
+      "commitsAfter": 30
+    }
+  ],
+  "cutoffs": [],
+  "retriedRequests": 0,
+  "retriedAnswered": 0,
+  "unknownEvents": 0,
+  "unavailableMs": 0,
+  "commitsAfter": -1,
+  "failures": []
+}

@@ -89,7 +89,16 @@ type Workload struct {
 	// atomic.Value can panic on inconsistent concrete error types.
 	histMu  sync.Mutex
 	histErr error
+	// rogueHolds is closed once the rogue renewer holds its first lease, so
+	// Run can start the other agents after it (#9). Nil when there is no
+	// rogue.
+	rogueHolds chan struct{}
+	rogueOnce  sync.Once
 }
+
+// rogueHeadStart is the longest Run waits for the rogue renewer's first lease
+// before it starts the other agents anyway.
+const rogueHeadStart = 5 * time.Second
 
 // SetHistErr latches err if nothing has been latched yet.
 func (w *Workload) SetHistErr(err error) {
@@ -164,13 +173,35 @@ func (w *Workload) Run(ctx context.Context) error {
 	go w.watchLimits(agentCtx, stopDeadline, limitsDone)
 
 	var wg sync.WaitGroup
-	for i := 0; i < w.Cfg.Agents; i++ {
+	start := func(i int) {
 		wg.Add(1)
 		a := w.newAgent(i)
 		go func() {
 			defer wg.Done()
 			a.loop(agentCtx)
 		}()
+	}
+	// With --rogue-renewer under locking, agent 0 starts alone and the others
+	// start once it holds a lease. Started together, the rogue can lose every
+	// acquire for the whole run: an agent that has waited a while backs off
+	// up to 2s between tries, so the agents that just committed keep winning
+	// the key, and there is never a lease to cut off (#9 found this).
+	first := 0
+	if w.Cfg.RogueRenewer && w.Cfg.Strategy == api.Locking {
+		w.rogueHolds = make(chan struct{})
+		start(0)
+		first = 1
+		wait := time.NewTimer(rogueHeadStart)
+		select {
+		case <-w.rogueHolds:
+		case <-wait.C:
+		case <-limitsDone:
+		case <-ctx.Done():
+		}
+		wait.Stop()
+	}
+	for i := first; i < w.Cfg.Agents; i++ {
+		start(i)
 	}
 
 	// Wait for the first of: all agents done, stopNewTxns firing, ctx done.

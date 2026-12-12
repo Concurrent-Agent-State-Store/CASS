@@ -32,7 +32,13 @@ type miniCluster struct {
 
 func startMiniCluster(t *testing.T, strategy api.Strategy) *miniCluster {
 	t.Helper()
-	srv := node.New(node.Config{Strategy: strategy, NodeID: "node-1", Epoch: 1})
+	return startMiniClusterWith(t, node.Config{Strategy: strategy, NodeID: "node-1", Epoch: 1})
+}
+
+// startMiniClusterWith runs one node with cfg, for tests that need lease limits.
+func startMiniClusterWith(t *testing.T, cfg node.Config) *miniCluster {
+	t.Helper()
+	srv := node.New(cfg)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

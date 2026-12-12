@@ -297,6 +297,236 @@ func TestFaultFlagsDoNotStretchTheRun(t *testing.T) {
 	}
 }
 
+// The rogue renewer used to ignore the renew answer, so after the server cut
+// its lease off at the max lifetime it kept renewing and the history never
+// showed when the cap fired. Now it logs lease_expired, abandons, and another
+// agent gets the key.
+func TestRogueRenewerLogsMaxLifetimeCutoff(t *testing.T) {
+	const ttl, maxLife = 300 * time.Millisecond, 600 * time.Millisecond
+	mc := startMiniClusterWith(t, node.Config{Strategy: api.Locking, NodeID: "node-1", Epoch: 1,
+		LeaseTTL: ttl, LeaseMaxLifetime: maxLife})
+	w, histPath := buildWorkload(t, mc, api.Locking, Config{
+		Agents:       2,
+		Keys:         1,
+		Think:        10 * time.Millisecond,
+		Duration:     2 * time.Second,
+		LeaseTTL:     ttl,
+		TxnTimeout:   20 * time.Second,
+		Drain:        5 * time.Second,
+		RogueRenewer: true,
+	})
+	if err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := w.Hist.Close(); err != nil {
+		t.Fatalf("hist close: %v", err)
+	}
+
+	events := readHistory(t, histPath)
+	isRogue := func(e api.Event) bool { return e.AgentID != nil && strings.HasSuffix(*e.AgentID, "-0") }
+	var acquiredAt, expiredAt int64
+	for i, e := range events {
+		if !isRogue(e) {
+			continue
+		}
+		if e.Event == api.EventLeaseAcquired && acquiredAt == 0 {
+			acquiredAt = e.TS
+		}
+		if e.Event == api.EventLeaseExpired && expiredAt == 0 {
+			expiredAt = e.TS
+			if e.Result == nil || *e.Result != api.ResultExpired {
+				t.Errorf("lease_expired result %v, want expired", e.Result)
+			}
+			// The rogue's transaction ends right after.
+			next := ""
+			for _, f := range events[i+1:] {
+				if isRogue(f) {
+					next = f.Event
+					break
+				}
+			}
+			if next != api.EventTxnAbandoned {
+				t.Errorf("after lease_expired the rogue logged %q, want txn_abandoned", next)
+			}
+		}
+	}
+	if acquiredAt == 0 || expiredAt == 0 {
+		t.Fatalf("rogue acquired at %d, expired at %d: want both", acquiredAt, expiredAt)
+	}
+	// Renewals come every TTL/3, so the cut-off is seen within one renewal
+	// after the max lifetime. Allow some scheduling slack on top.
+	if held := time.Duration(expiredAt-acquiredAt) * time.Millisecond; held < maxLife-50*time.Millisecond || held > maxLife+ttl {
+		t.Errorf("rogue held the lease %s, want about %s", held, maxLife)
+	}
+
+	// The other agent gets the key after the cut-off.
+	other := false
+	for _, e := range events {
+		if !isRogue(e) && e.Event == api.EventLeaseAcquired && e.TS >= expiredAt-50 {
+			other = true
+		}
+	}
+	if !other {
+		t.Error("no other agent acquired the key after the rogue was cut off")
+	}
+
+	// Wasted time is counted once. The checker adds wastedMs over every event
+	// except txn_done, so that sum must equal what the attempts themselves
+	// logged. txn_abandoned used to repeat the transaction's total, which
+	// doubled the rogue's held time.
+	var checkerSum, attemptSum int64
+	for _, e := range events {
+		if e.Event != api.EventTxnDone {
+			checkerSum += e.WastedMs
+		}
+		switch e.Event {
+		case api.EventCommitConflict, api.EventCommitRejected, api.EventLeaseExpired:
+			attemptSum += e.WastedMs
+		}
+	}
+	if attemptSum == 0 {
+		t.Fatal("the rogue's cut-off logged no wasted time")
+	}
+	if checkerSum != attemptSum {
+		t.Errorf("wastedMs adds up to %d, but the attempts logged %d: some time is counted twice", checkerSum, attemptSum)
+	}
+}
+
+// With every agent started at once, the rogue renewer could lose the key to
+// the others for a whole run and never hold a lease to be cut off (#9's rogue
+// scenario failed this way). Run now starts the rogue first, so it holds the
+// key before any other agent gets it. With 8 agents, a run without the head
+// start gives the rogue the first acquire only about 1 time in 8.
+func TestRogueRenewerHoldsTheKeyFirst(t *testing.T) {
+	const ttl = 300 * time.Millisecond
+	mc := startMiniClusterWith(t, node.Config{Strategy: api.Locking, NodeID: "node-1", Epoch: 1,
+		LeaseTTL: ttl, LeaseMaxLifetime: 10 * time.Second})
+	w, histPath := buildWorkload(t, mc, api.Locking, Config{
+		Agents:       8,
+		Keys:         1,
+		Think:        5 * time.Millisecond,
+		Duration:     300 * time.Millisecond,
+		LeaseTTL:     ttl,
+		TxnTimeout:   20 * time.Second,
+		Drain:        5 * time.Second,
+		RogueRenewer: true,
+	})
+	if err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := w.Hist.Close(); err != nil {
+		t.Fatalf("hist close: %v", err)
+	}
+	for _, e := range readHistory(t, histPath) {
+		if e.Event != api.EventLeaseAcquired {
+			continue
+		}
+		if e.AgentID == nil || !strings.HasSuffix(*e.AgentID, "-0") {
+			t.Fatalf("first lease_acquired is by %v, want the rogue (agent 0)", e.AgentID)
+		}
+		return
+	}
+	t.Fatal("no lease_acquired in the history")
+}
+
+// If the rogue cannot get the key (someone else holds it), Run must not wait
+// for it past the end of the run. The head start ends at the earliest of the
+// rogue's first lease, rogueHeadStart, or --duration.
+func TestRogueHeadStartEndsWithTheRun(t *testing.T) {
+	mc := startMiniClusterWith(t, node.Config{Strategy: api.Locking, NodeID: "node-1", Epoch: 1,
+		LeaseTTL: time.Minute, LeaseMaxLifetime: time.Minute})
+	w, _ := buildWorkload(t, mc, api.Locking, Config{
+		Agents:       3,
+		Keys:         1,
+		Think:        5 * time.Millisecond,
+		Duration:     300 * time.Millisecond,
+		LeaseTTL:     300 * time.Millisecond,
+		TxnTimeout:   20 * time.Second,
+		Drain:        time.Second,
+		RogueRenewer: true,
+	})
+	// Hold k0 for a minute from outside the workload.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if l, err := w.Client.AcquireLease(ctx, "k0", time.Minute.Milliseconds()); err != nil || l.Result != api.ResultAcquired {
+		t.Fatalf("pre-acquire: %+v %v", l, err)
+	}
+
+	start := time.Now()
+	if err := w.Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if took := time.Since(start); took >= rogueHeadStart {
+		t.Errorf("Run took %s, want it to end with the run (300ms + 1s drain), not wait out the %s head start", took, rogueHeadStart)
+	}
+}
+
+// A crash that fell between transactions used to park the agent silently, so
+// under locking it held no lease and the history had no crash at all (#9 found
+// this). Now the crash always lands inside a transaction: right after a lease
+// acquire under locking, right after a read under OCC. Several crash times
+// are tried so some of them fall between transactions.
+func TestCrashAlwaysLandsInsideATransaction(t *testing.T) {
+	for _, strategy := range []api.Strategy{api.OCC, api.Locking} {
+		for _, after := range []time.Duration{100, 113, 127, 141, 155} {
+			after := after * time.Millisecond
+			t.Run(fmt.Sprintf("%s/%s", strategy, after), func(t *testing.T) {
+				mc := startMiniCluster(t, strategy)
+				w, histPath := buildWorkload(t, mc, strategy, Config{
+					Agents:          1,
+					Keys:            1,
+					Think:           5 * time.Millisecond,
+					Duration:        400 * time.Millisecond,
+					LeaseTTL:        time.Second,
+					TxnTimeout:      10 * time.Second,
+					Drain:           5 * time.Second,
+					CrashAgentAfter: after,
+				})
+				if err := w.Run(context.Background()); err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+				if err := w.Hist.Close(); err != nil {
+					t.Fatalf("hist close: %v", err)
+				}
+				events := readHistory(t, histPath)
+				// Under locking the crashed transaction must hold a lease;
+				// under OCC it must have read. Either way it never commits.
+				want := api.EventReadOK
+				if strategy == api.Locking {
+					want = api.EventLeaseAcquired
+				}
+				crashes := 0
+				for i, e := range events {
+					if e.Event != api.EventTxnAbandoned || e.Result == nil || *e.Result != ReasonAgentCrashed {
+						continue
+					}
+					crashes++
+					found, committed := false, false
+					for _, f := range events[:i] {
+						if f.TxnID == nil || *f.TxnID != *e.TxnID {
+							continue
+						}
+						found = found || f.Event == want
+						committed = committed || f.Event == api.EventCommitInvoke
+					}
+					if !found || committed {
+						t.Errorf("crashed transaction: %s seen %v, commit sent %v; want %s and no commit", want, found, committed, want)
+					}
+					// Nothing after the crash except the end-of-run final_state lines.
+					for _, f := range events[i+1:] {
+						if f.Event != api.EventFinalState {
+							t.Errorf("agent logged %s after it crashed", f.Event)
+						}
+					}
+				}
+				if crashes != 1 {
+					t.Fatalf("%d crashes logged, want 1", crashes)
+				}
+			})
+		}
+	}
+}
+
 // TestCrashedAgentGoesQuiet guards two bugs that an end-to-end run exposed
 // and that the earlier timing-only test missed.
 //

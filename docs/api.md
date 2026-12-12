@@ -199,6 +199,7 @@ Package `pkg/client` (the Go client library added in issue #3) is deliberately *
 | `--lease-ttl` | `5s` | Default and maximum lease TTL |
 | `--lease-max-lifetime` | `120s` | Maximum lease lifetime from acquisition |
 | `--fsync` | `true` | fsync the WAL before acknowledging a commit (issue #4) |
+| `--drop-response-prob` | `0` | Fault injection (issue #9): chance that a commit is applied and then its reply is dropped |
 
 The mock server takes `--strategy`, `--port`, `--node-id`, `--lease-ttl` and `--lease-max-lifetime`. It has no sharding, persistence or WAL, and reports `epoch: 1`.
 
@@ -211,6 +212,7 @@ The mock server takes `--strategy`, `--port`, `--node-id`, `--lease-ttl` and `--
 - `--data-dir` holds the write-ahead log (`WAL`) and the node epoch (`EPOCH`), both added in issue #4. With it, a commit is appended to the log, and fsynced when `--fsync` is set, before the node acknowledges it; on start the node replays the log, rebuilds values, versions and the deduplication table, and bumps the epoch once. Without it the node runs in memory only: no durability, no deduplication, and `epoch: 1` on every start.
 - Deduplication is therefore active only with `--data-dir`. A retried `requestId` that already committed returns the original recorded result and does not apply the write again, and the table survives a restart because it is rebuilt from the log. Without `--data-dir` a retried baseline `put` is applied a second time and the version bumps again; a retried `commit-occ` is re-evaluated against the current version and typically comes back as `conflict` once the first attempt landed.
 - Lease endpoints are served on a `locking` node (acquire, renew, release, and `commit-locked` validated under the key's stripe lock). On a `baseline` or `occ` node they still answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
+- `--drop-response-prob p` (issue #9) applies to commit endpoints only (`put`, `commit-occ`, `commit-locked`). After one answers 200, so the write or the dedup answer has already happened, the node closes the connection without replying with probability `p`, and logs the request with `"dropped": true`. The client sees the connection drop after its request went out, so it is an unknown outcome and the agent retries the same `requestId` (section 2.1). Reads, lease calls and error answers are never dropped. `p` must be at least 0 and below 1, and above 0 it needs `--data-dir`, since without the dedup table a retry would apply the write twice. The metrics still count a dropped commit.
 
 ### 7.1 Shard map file format
 

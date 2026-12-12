@@ -24,6 +24,8 @@ type agent struct {
 	crashAt time.Time
 	// rogue is true when --rogue-renewer names this agent (idx 0 only).
 	rogue bool
+	// crashed is set once the crash has been logged inside a transaction.
+	crashed bool
 }
 
 // newAgent wires per-agent state. Only agent 0 can be the crash or rogue
@@ -63,7 +65,12 @@ func (a *agent) loop(ctx context.Context) {
 		if a.w.stopNewTxns.Load() {
 			return
 		}
-		if !a.crashAt.IsZero() && time.Now().After(a.crashAt) {
+		// Park only once the crash has been logged inside a transaction. If
+		// the crash time passed between transactions, run one more: it stops
+		// at its first crash check, which under locking is right after the
+		// acquire (so the agent dies holding a lease) and under OCC is after
+		// the read (so it dies between read and commit), as #9 asks.
+		if a.crashed {
 			a.waitStopped(ctx)
 			return
 		}
@@ -130,7 +137,6 @@ type txnState struct {
 	start   time.Time
 	wait    time.Duration
 	unavail time.Duration
-	wasted  time.Duration
 	// lastFailWasUnavailable marks the previous attempt as having failed
 	// because a node was unreachable (rather than lost on contention). The
 	// outer loop uses it to account the next backoff sleep as unavailableMs
@@ -217,7 +223,11 @@ func (a *agent) emitTxnResult(ts *txnState, event string, committedVersion *uint
 		Result:           result,
 		WaitMs:           ts.wait.Milliseconds(),
 		UnavailableMs:    ts.unavail.Milliseconds(),
-		WastedMs:         ts.wasted.Milliseconds(),
+		// No WastedMs here. Every attempt that threw think time away already
+		// logged it on its own event (commit_conflict, commit_rejected,
+		// lease_expired), and the checker adds those up. Repeating the total
+		// here counted the same time twice on txn_abandoned (#9 found this
+		// in the rogue run: held 8 s, wastedMs 16 s).
 	})
 	outcome := "done"
 	if event == api.EventTxnAbandoned {
@@ -234,6 +244,19 @@ func (a *agent) emitTxnResult(ts *txnState, event string, committedVersion *uint
 			a.w.stopNewTxns.Store(true)
 		}
 	}
+}
+
+// Reasons written in the result field of txn_abandoned for the #9 faults.
+// tools/faultstats looks for them to find when each fault happened.
+const (
+	ReasonAgentCrashed = "agent crashed"
+	ReasonRogueCutOff  = "rogue renewer cut off at max lifetime"
+)
+
+// crash ends the transaction as crashed and makes loop() park the agent.
+func (a *agent) crash(ts *txnState) {
+	a.crashed = true
+	a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(ReasonAgentCrashed))
 }
 
 // strPtr is a one-liner so struct literals with optional strings read like
@@ -329,7 +352,7 @@ func (a *agent) attemptBaseline(ctx context.Context, ts *txnState) bool {
 	})
 	thinkD, ok, crashed := a.think1(ctx, ts)
 	if crashed {
-		a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr("agent crashed"))
+		a.crash(ts)
 		return true
 	}
 	if !ok {
@@ -379,7 +402,6 @@ func (a *agent) commitLoop(ctx context.Context, ts *txnState, attemptID, request
 					ProposedValue: strPtr(nextVal), Result: strPtr(resp.Result),
 					ThinkMs: thinkD.Milliseconds(), WastedMs: thinkD.Milliseconds(),
 				})
-				ts.wasted += thinkD
 				a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), reasonForError(resp.Result)).Add(thinkD.Seconds())
 				return false
 			default:
@@ -394,7 +416,6 @@ func (a *agent) commitLoop(ctx context.Context, ts *txnState, attemptID, request
 					ProposedValue: strPtr(nextVal), Result: strPtr(s),
 					ThinkMs: thinkD.Milliseconds(), WastedMs: thinkD.Milliseconds(),
 				})
-				ts.wasted += thinkD
 				a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "rejected").Add(thinkD.Seconds())
 				a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(s))
 				return true
@@ -419,7 +440,6 @@ func (a *agent) commitLoop(ctx context.Context, ts *txnState, attemptID, request
 				ProposedValue: strPtr(nextVal), Result: strPtr(s),
 				ThinkMs: thinkD.Milliseconds(), WastedMs: thinkD.Milliseconds(),
 			})
-			ts.wasted += thinkD
 			a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "rejected").Add(thinkD.Seconds())
 			a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(s))
 			return true
@@ -511,7 +531,7 @@ func (a *agent) attemptOCC(ctx context.Context, ts *txnState) bool {
 	})
 	thinkD, ok, crashed := a.think1(ctx, ts)
 	if crashed {
-		a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr("agent crashed"))
+		a.crash(ts)
 		return true
 	}
 	if !ok {
@@ -560,6 +580,10 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 				Result: strPtr(resp.Result),
 			})
 			lease = resp
+			// Let Run start the other agents (see rogueHolds).
+			if a.rogue && a.w.rogueHolds != nil {
+				a.w.rogueOnce.Do(func() { close(a.w.rogueHolds) })
+			}
 		case api.ResultHeld:
 			a.histWrite(api.Event{
 				TS: NowMs(), Event: api.EventLeaseHeld,
@@ -594,6 +618,13 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 			return true
 		}
 		break
+	}
+
+	// Crash holding the lease, before sending anything else: no read, no
+	// renew, no release. The lease must free on its own within one TTL.
+	if !a.crashAt.IsZero() && time.Now().After(a.crashAt) {
+		a.crash(ts)
+		return true
 	}
 
 	attemptID, requestID := ts.txn.NextAttempt()
@@ -631,13 +662,31 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 	// normal think-slice logic because the normal loop exits on
 	// time.Since >= target and would otherwise fall through to CommitLocked.
 	if a.rogue {
+		holdStart := time.Now()
 		for {
-			if err := a.renewOnce(ctx, ts.key, lease.LeaseID); err != nil {
+			rr, err := a.w.Client.RenewLease(ctx, ts.key, lease.LeaseID, a.w.Cfg.LeaseTTL.Milliseconds())
+			if err != nil {
 				if a.unavailable(ts, err) {
 					a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(err.Error()))
 					return true
 				}
 				return false
+			}
+			// The server cut the lease off at --lease-max-lifetime. Log it so
+			// the history shows when the cap fired (#9 measures this), and end
+			// the transaction. The next one acquires and holds again.
+			if rr.Result == api.ResultExpired {
+				held := time.Since(holdStart)
+				a.histWrite(api.Event{
+					TS: NowMs(), Event: api.EventLeaseExpired,
+					TxnID: strPtr(ts.txn.ID()), AttemptID: strPtr(attemptID), AgentID: strPtr(a.id),
+					Strategy: string(a.w.Cfg.Strategy), Key: ts.key, LeaseID: strPtr(lease.LeaseID),
+					Result:  strPtr(rr.Result),
+					ThinkMs: held.Milliseconds(), WastedMs: held.Milliseconds(),
+				})
+				a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "renew_failed").Add(held.Seconds())
+				a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(ReasonRogueCutOff))
+				return true
 			}
 			// Stop once the supervisor winds the run down, not only on
 			// ctx.Done: ctx is cancelled by Run's drain timer, which
@@ -661,7 +710,7 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 	// the loop body never runs, so a crashed agent would otherwise fall
 	// straight through to CommitLocked.
 	if !a.crashAt.IsZero() && time.Now().After(a.crashAt) {
-		a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr("agent crashed"))
+		a.crash(ts)
 		return true
 	}
 	thinkStart := time.Now()
@@ -669,7 +718,7 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 		if !a.crashAt.IsZero() && time.Now().After(a.crashAt) {
 			// Abandon rather than retry; and intentionally do NOT release
 			// the lease — a crashed holder is the fault being injected.
-			a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr("agent crashed"))
+			a.crash(ts)
 			return true
 		}
 		// Sleep one slice. Shorten it when the crash falls inside this
@@ -715,7 +764,6 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 				Result:  strPtr(rr.Result),
 				ThinkMs: target.Milliseconds(), WastedMs: time.Since(thinkStart).Milliseconds(),
 			})
-			ts.wasted += time.Since(thinkStart)
 			a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "renew_failed").Add(time.Since(thinkStart).Seconds())
 			// Lease is gone — nothing to release.
 			return false
@@ -736,11 +784,6 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 	})
 	_ = a.release(ts.key, lease.LeaseID)
 	return done
-}
-
-func (a *agent) renewOnce(ctx context.Context, key, leaseID string) error {
-	_, err := a.w.Client.RenewLease(ctx, key, leaseID, a.w.Cfg.LeaseTTL.Milliseconds())
-	return err
 }
 
 // release always uses a fresh short context so a cancelled txnCtx does not

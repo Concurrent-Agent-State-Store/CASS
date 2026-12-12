@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,8 @@ func TestParseFlagsAccepts(t *testing.T) {
 		got := cfg
 		got.Logger = nil
 		got.Shards = nil
-		if got != tc.wantCfg || port != tc.wantPort {
+		// A struct holding a func cannot use !=. DeepEqual treats two nil funcs as equal.
+		if !reflect.DeepEqual(got, tc.wantCfg) || port != tc.wantPort {
 			t.Errorf("%v: got %+v port %d, want %+v port %d", tc.args, got, port, tc.wantCfg, tc.wantPort)
 		}
 		if cfg.Shards != nil {
@@ -78,6 +80,33 @@ func TestParseFlagsCreatesDataDir(t *testing.T) {
 	}
 }
 
+// --drop-response-prob sets DropResponse only when it is above 0.
+func TestParseFlagsDropResponse(t *testing.T) {
+	dir := t.TempDir()
+	cfg, _, _, err := parseFlags([]string{"--strategy", "occ", "--data-dir", dir}, io.Discard)
+	if err != nil || cfg.DropResponse != nil {
+		t.Fatalf("default: err %v, DropResponse set %v", err, cfg.DropResponse != nil)
+	}
+	cfg, _, _, err = parseFlags([]string{"--strategy", "occ", "--data-dir", dir, "--drop-response-prob", "0"}, io.Discard)
+	if err != nil || cfg.DropResponse != nil {
+		t.Fatalf("0: err %v, DropResponse set %v", err, cfg.DropResponse != nil)
+	}
+	cfg, _, _, err = parseFlags([]string{"--strategy", "occ", "--data-dir", dir, "--drop-response-prob", "0.5"}, io.Discard)
+	if err != nil || cfg.DropResponse == nil {
+		t.Fatalf("0.5: err %v, DropResponse set %v", err, cfg.DropResponse != nil)
+	}
+	// At 0.5, 1000 draws are all true or all false with odds of about 1 in 2^999.
+	drops := 0
+	for range 1000 {
+		if cfg.DropResponse() {
+			drops++
+		}
+	}
+	if drops == 0 || drops == 1000 {
+		t.Fatalf("0.5: %d of 1000 draws dropped", drops)
+	}
+}
+
 func TestParseFlagsRejects(t *testing.T) {
 	for _, tc := range []struct {
 		args    []string
@@ -93,6 +122,10 @@ func TestParseFlagsRejects(t *testing.T) {
 		{[]string{"--strategy", "occ", "--port", "-1"}, "--port must be between 1 and 65535"},
 		{[]string{"--strategy", "occ", "--node-id", ""}, "--node-id must not be empty"},
 		{[]string{"--strategy", "occ", "extra"}, "unexpected arguments"},
+		{[]string{"--strategy", "occ", "--data-dir", "d", "--drop-response-prob", "1"}, "at least 0 and below 1"},
+		{[]string{"--strategy", "occ", "--data-dir", "d", "--drop-response-prob", "-0.1"}, "at least 0 and below 1"},
+		{[]string{"--strategy", "occ", "--data-dir", "d", "--drop-response-prob", "NaN"}, "at least 0 and below 1"},
+		{[]string{"--strategy", "occ", "--drop-response-prob", "0.1"}, "needs --data-dir"},
 		{[]string{"--nope"}, "flag provided but not defined"},
 	} {
 		_, _, _, err := parseFlags(tc.args, io.Discard)

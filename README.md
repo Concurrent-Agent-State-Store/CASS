@@ -179,7 +179,7 @@ go test -race ./...
 The quickstart is honest about the current state of `main`:
 
 - **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. What remains of #7 is wiring the locking agent loop into `scripts/cluster_local.sh` and `cmd/clusterdemo`, which still accept only baseline and occ.
-- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. The fault-injection scripts in `scripts/faults/` (issue #9) run it after every scenario; for an ordinary run, use it by hand as in step 6 above.
+- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. What remains of #8 is wiring it into the issue #9 fault-injection scripts. Until then, run it by hand as shown under [Rerunning experiments](#rerunning-experiments).
 - **Deduplication requires `--data-dir`.** Without it a node runs in memory with no WAL and no dedup. `scripts/cluster_local.sh` always passes one.
 - **EC2 deployment and the experiment sweeps are issue #12.** The commands here are local only.
 

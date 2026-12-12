@@ -51,4 +51,5 @@ run() {
 
 run baseline
 run occ
-echo "Expected: baseline below $N (lost updates), occ exactly $N."
+run locking
+echo "Expected: baseline below $N (lost updates), occ and locking exactly $N."

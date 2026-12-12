@@ -684,7 +684,11 @@ func (a *agent) attemptLocking(ctx context.Context, ts *txnState) bool {
 					Result:  strPtr(rr.Result),
 					ThinkMs: held.Milliseconds(), WastedMs: held.Milliseconds(),
 				})
-				a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "renew_failed").Add(held.Seconds())
+				// The rogue renews on schedule, so the only way its lease dies
+				// is the max-lifetime cap: use that label (docs/api.md section
+				// 4). An ordinary agent's expired renewal stays renew_failed,
+				// since the renew answer does not say which limit ended it.
+				a.w.Metrics.Wasted.WithLabelValues(string(a.w.Cfg.Strategy), "max_lifetime").Add(held.Seconds())
 				a.emitTxnResult(ts, api.EventTxnAbandoned, nil, strPtr(ReasonRogueCutOff))
 				return true
 			}

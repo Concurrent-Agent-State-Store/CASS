@@ -19,6 +19,7 @@ import (
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/node"
 	"github.com/Concurrent-Agent-State-Store/CASS/pkg/client"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -390,6 +391,26 @@ func TestRogueRenewerLogsMaxLifetimeCutoff(t *testing.T) {
 	if checkerSum != attemptSum {
 		t.Errorf("wastedMs adds up to %d, but the attempts logged %d: some time is counted twice", checkerSum, attemptSum)
 	}
+
+	// The metric labels the cut-off max_lifetime, one of the reasons
+	// docs/api.md section 4 lists. It used to be renew_failed, so the
+	// max_lifetime series never had any data.
+	maxLifeSec := wastedSeconds(t, w, "max_lifetime")
+	renewSec := wastedSeconds(t, w, "renew_failed")
+	if maxLifeSec <= 0 || renewSec != 0 {
+		t.Errorf("wasted seconds: max_lifetime %.3f, renew_failed %.3f; want the cut-off under max_lifetime only", maxLifeSec, renewSec)
+	}
+}
+
+// wastedSeconds reads the locking run's cass_agent_wasted_seconds_total for
+// one reason label.
+func wastedSeconds(t *testing.T, w *Workload, reason string) float64 {
+	t.Helper()
+	var m dto.Metric
+	if err := w.Metrics.Wasted.WithLabelValues(string(api.Locking), reason).Write(&m); err != nil {
+		t.Fatalf("read wasted metric: %v", err)
+	}
+	return m.GetCounter().GetValue()
 }
 
 // With every agent started at once, the rogue renewer could lose the key to

@@ -37,9 +37,12 @@ func isOutcome(name string) bool {
 
 // noResult is true for the events that never carry a server result:
 // docs/api.md section 5.1 sets result only on *_ok, commit_* and lease events.
+// txn_done and txn_abandoned are not listed here. A txn_done may repeat the
+// commit's result (checked in checkRequired), and a txn_abandoned may give
+// its reason in result, which the checker ignores.
 func noResult(name string) bool {
 	switch name {
-	case api.EventReadInvoke, api.EventTxnDone, api.EventTxnAbandoned, api.EventFinalState:
+	case api.EventReadInvoke, api.EventFinalState:
 		return true
 	}
 	return false
@@ -63,10 +66,11 @@ type validator struct {
 	strategy string
 	invoked  map[fileReq]bool
 	fields   map[string]map[string]seenValue // requestId -> field name -> first value
+	okVer    map[string]uint64               // txnId -> committedVersion of its commit_ok
 }
 
 func newValidator() *validator {
-	return &validator{invoked: map[fileReq]bool{}, fields: map[string]map[string]seenValue{}}
+	return &validator{invoked: map[fileReq]bool{}, fields: map[string]map[string]seenValue{}, okVer: map[string]uint64{}}
 }
 
 func (v *validator) errorf(e event, format string, args ...any) {
@@ -159,10 +163,10 @@ func (v *validator) checkRequired(e event) {
 	read := func() {
 		need("readValue", e.ReadValue != nil)
 		need("readVersion", e.ReadVersion != nil)
-		// A missing key reads as "" at version 0, so version 0 with a value is impossible.
-		if e.ReadVersion != nil && *e.ReadVersion == 0 && e.ReadValue != nil && *e.ReadValue != "" {
-			v.errorf(e, "read %q at version 0", *e.ReadValue)
-		}
+	}
+	// A missing key reads as "" at version 0, so version 0 with a value is impossible.
+	if e.ReadVersion != nil && *e.ReadVersion == 0 && e.ReadValue != nil && *e.ReadValue != "" {
+		v.errorf(e, "read %q at version 0", *e.ReadValue)
 	}
 	// A locking commit always carries its lease, so the fencing check never lacks a generation.
 	lease := func() {
@@ -175,16 +179,35 @@ func (v *validator) checkRequired(e event) {
 	case api.EventReadOK, api.EventFinalState:
 		read()
 	case api.EventCommitInvoke, api.EventCommitUnknown, api.EventCommitOK:
-		read()
 		need("attemptId", e.AttemptID != nil)
 		need("requestId", e.RequestID != nil)
 		need("proposedValue", e.ProposedValue != nil)
-		if e.Event.Event != api.EventCommitUnknown {
+		// What the attempt read and its lease are required on commit_invoke
+		// only. An outcome must come after its commit_invoke (checkOrder) and
+		// may leave them out; if it repeats them they must match
+		// (checkSameAttempt).
+		if e.Event.Event == api.EventCommitInvoke {
+			read()
 			lease()
 		}
 		if e.Event.Event == api.EventCommitOK {
 			need("committedVersion", e.CommittedVersion != nil && *e.CommittedVersion > 0)
 			result(api.ResultCommitted)
+			if e.TxnID != nil && e.CommittedVersion != nil {
+				v.okVer[*e.TxnID] = *e.CommittedVersion
+			}
+		}
+	case api.EventTxnDone:
+		// Both are optional. When set they must agree with the commit_ok.
+		if e.Result != nil {
+			result(api.ResultCommitted)
+		}
+		if e.CommittedVersion != nil && e.TxnID != nil {
+			if ok, seen := v.okVer[*e.TxnID]; !seen {
+				v.errorf(e, "txn_done has committedVersion %d but %s has no commit_ok before it", *e.CommittedVersion, *e.TxnID)
+			} else if ok != *e.CommittedVersion {
+				v.errorf(e, "txn_done has committedVersion %d but the commit_ok said %d", *e.CommittedVersion, ok)
+			}
 		}
 	case api.EventCommitConflict:
 		need("requestId", e.RequestID != nil)
@@ -211,8 +234,8 @@ func (v *validator) checkRequired(e event) {
 // (docs/api.md section 5).
 func (v *validator) checkNotApplicable(e event) {
 	name := e.Event.Event
-	if e.CommittedVersion != nil && name != api.EventCommitOK {
-		v.errorf(e, "committedVersion is only set on commit_ok")
+	if e.CommittedVersion != nil && name != api.EventCommitOK && name != api.EventTxnDone {
+		v.errorf(e, "committedVersion is only set on commit_ok and txn_done")
 	}
 	if e.Result != nil && noResult(name) {
 		v.errorf(e, "%s never carries a result", name)

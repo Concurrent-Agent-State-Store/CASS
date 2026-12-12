@@ -12,7 +12,7 @@ The checker claims single-key correctness only. Write skew and other multi-key a
 | WAL dumps (optional) | JSON lines, docs/api.md section 8, Go type `api.WALEntry` | `tools/waldump` (#4), one file per node |
 | Shard map (optional) | docs/api.md 7.1 | `config/shards.*.json` |
 
-Ground truth: when dumps are given, committed writes and final values come from the dumps. Histories supply what each agent read and was told. `final_state` events are a cross-check. Without dumps (today, since #4 is not on main), committed writes come from `commit_ok` events and the final value from `final_state`.
+Ground truth: when dumps are given, committed writes and final values come from the dumps. Histories supply what each agent read and was told. `final_state` events are a cross-check. Without dumps, committed writes come from `commit_ok` events and the final value from `final_state`.
 
 ## Command line
 
@@ -46,15 +46,19 @@ Each event, in file order:
 - The four durations are 0 to 2^40 ms. `waitMs` and `unavailableMs` are 0 except on `txn_done` and `txn_abandoned`.
 - IDs (section 3): `txnId` is `<clientId>-t<n>`, `agentId` is `<clientId>-agent-<n>`, `attemptId` is `<txnId>-a<n>`, `requestId` is `<attemptId>-c`. The `clientId` matches the file name. Every event except `final_state` has `txnId` and `agentId`.
 - Fields that must be set:
-  - `read_ok`, `final_state`: `readValue`, `readVersion` (a value other than `""` at version 0 is invalid)
-  - `commit_invoke`, `commit_unknown`: `attemptId`, `requestId`, `readValue`, `readVersion`, `proposedValue`
-  - `commit_ok`: as invoke, plus `committedVersion` above 0 and `result` `committed`
-  - under locking, `commit_invoke` and `commit_ok` also carry `leaseId` and `fencingGeneration` (the commit request needs both, so the agent has them)
+  - `read_ok`, `final_state`: `readValue`, `readVersion`
+  - `commit_invoke`: `attemptId`, `requestId`, `readValue`, `readVersion`, `proposedValue`, and under locking `leaseId` and `fencingGeneration` (the commit request needs both, so the agent has them)
+  - `commit_unknown`: `attemptId`, `requestId`, `proposedValue`
+  - `commit_ok`: as `commit_unknown`, plus `committedVersion` above 0 and `result` `committed`
   - `commit_conflict`: `requestId`, `result` `conflict`, OCC only
   - `commit_rejected`: `requestId`, `result` `rejected`
   - `lease_acquired`: locking only, `leaseId`, `fencingGeneration`, `result` `acquired`
   - `lease_held`: locking only, `result` `held`. `lease_expired`: locking only, `result` `expired`
-- Fields that must be null where they do not apply: `committedVersion` except on `commit_ok`; `result` on `read_invoke`, `txn_done`, `txn_abandoned`, `final_state`; `leaseId` and `fencingGeneration` outside locking.
+- The read and lease fields are required on `commit_invoke` only. The outcomes may leave them out, since the outcome must come after its `commit_invoke` and the checker takes them from there. The workload generator leaves them out of `commit_ok` and `commit_unknown`; the Python agent repeats them. Either is accepted.
+- On any event, a `readValue` other than `""` at `readVersion` 0 is invalid.
+- `txn_done` may carry `result` and `committedVersion`, as the workload generator does. If set, `result` must be `committed` and `committedVersion` must equal the `committedVersion` of that transaction's `commit_ok`.
+- `txn_abandoned` may carry a reason in `result` (the workload generator writes things like `agent crashed`). It is not a server answer and the checker ignores it.
+- Fields that must be null where they do not apply: `committedVersion` except on `commit_ok` and `txn_done`; `result` on `read_invoke` and `final_state`; `leaseId` and `fencingGeneration` outside locking.
 - A commit outcome comes after a `commit_invoke` with the same `requestId` in the same file.
 - Every event with one `requestId` describes the same attempt: once a field (txn, attempt, agent, key, `readValue`, `readVersion`, `proposedValue`, `leaseId`, `fencingGeneration`) is set, later events keep that value.
 - The run has at least one event.
@@ -97,7 +101,7 @@ Used for every key when no `--wal` is given, and with `--shards` for keys whose 
 
 ## Report
 
-Text by default, JSON with `--json`. Each check has a stable `id` for scripts, a name, a status, a failure count, up to 10 examples, and the reasons it skipped keys. Counts: committed, conflicts, rejected, unknown (requestIds that did not get an answer on the first try, so were retried), unknownAnswered (of those, answered by a retry), done, abandoned, and total `wastedMs`, `waitMs`, `unavailableMs`. `wastedMs` is summed over all events; `waitMs` and `unavailableMs` over `txn_done` and `txn_abandoned`. `--validate-only` prints no counts.
+Text by default, JSON with `--json`. Each check has a stable `id` for scripts, a name, a status, a failure count, up to 10 examples, and the reasons it skipped keys. Counts: committed, conflicts, rejected, unknown (requestIds that did not get an answer on the first try, so were retried), unknownAnswered (of those, answered by a retry), done, abandoned, and total `wastedMs`, `waitMs`, `unavailableMs`. `wastedMs` is summed over all events except `txn_done`: docs/api.md sets it on attempts that end without committing, and the workload generator repeats the transaction's total on `txn_done`, which would count it twice. `waitMs` and `unavailableMs` are summed over `txn_done` and `txn_abandoned`. `--validate-only` prints no counts.
 
 ## Edge cases and where they are tested
 

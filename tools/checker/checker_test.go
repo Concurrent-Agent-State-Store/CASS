@@ -216,6 +216,25 @@ func TestCounts(t *testing.T) {
 	}
 }
 
+// The workload generator repeats a transaction's total wastedMs on txn_done.
+// That time was already counted on the failed attempt, so it is not added again.
+func TestWastedNotCountedTwice(t *testing.T) {
+	l := goodLines()
+	conflict := line("occ", 1, api.EventCommitConflict, plus(attemptFields(1, "", 0, "1"),
+		"attemptId", "abcd-t1-a0", "requestId", "abcd-t1-a0-c", "result", "conflict", "wastedMs", 40))
+	invoke := plus(conflict, "event", api.EventCommitInvoke, "result", nil, "wastedMs", 0)
+	l[3]["wastedMs"] = 40
+	lines := append([]map[string]any{l[0], invoke, conflict}, l[1:]...)
+	p := writeFile(t, t.TempDir(), "history-r1-abcd.jsonl", marshal(lines))
+	code, r, stderr := runChecker(t, p)
+	if code != 0 || r == nil {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if r.Counts.WastedMs != 40 {
+		t.Fatalf("wastedMs %d, want 40", r.Counts.WastedMs)
+	}
+}
+
 func TestInputErrorsExit2(t *testing.T) {
 	dir := t.TempDir()
 	copy1 := writeFile(t, t.TempDir(), "history-r1-abcd.jsonl", marshal(goodLines()))
@@ -352,8 +371,53 @@ func TestValidateOnly(t *testing.T) {
 		{"null duration", set(0, "thinkMs", nil), `field "thinkMs" is null`},
 		{"duration past the cap", set(0, "thinkMs", int64(1)<<50), "is negative or too large"},
 		{"null ts", set(0, "ts", nil), `field "ts" is null`},
-		{"result on txn_done", set(3, "result", "committed"), "txn_done never carries a result"},
-		{"committedVersion on commit_invoke", set(1, "committedVersion", 1), "committedVersion is only set on commit_ok"},
+		{"result on txn_done", set(3, "result", "committed"), ""},
+		{"wrong result on txn_done", set(3, "result", "conflict"), `txn_done needs result "committed"`},
+		{"committedVersion on txn_done", set(3, "committedVersion", 1), ""},
+		{"txn_done committedVersion differs", set(3, "committedVersion", 2), "but the commit_ok said 1"},
+		{"txn_done committedVersion with no commit_ok", func() string {
+			l := goodLines()
+			l[3]["committedVersion"] = 1
+			return marshal(append(l[:2], l[3:]...))
+		}(), "has no commit_ok before it"},
+		{"reason on txn_abandoned", edit(3, func(m map[string]any) {
+			m["event"], m["result"] = "txn_abandoned", "agent crashed"
+		}), ""},
+		{"result on read_invoke", edit(0, func(m map[string]any) {
+			m["event"], m["result"] = "read_invoke", "ok"
+		}), "read_invoke never carries a result"},
+		{"commit_invoke without readVersion", set(1, "readVersion", nil), "commit_invoke needs readVersion"},
+		{"commit_ok without read fields", edit(2, func(m map[string]any) {
+			m["readValue"], m["readVersion"] = nil, nil
+		}), ""},
+		{"commit_unknown without read fields", func() string {
+			l := goodLines()
+			unknown := map[string]any{}
+			for k, v := range l[1] {
+				unknown[k] = v
+			}
+			unknown["event"], unknown["readValue"], unknown["readVersion"] = "commit_unknown", nil, nil
+			return marshal(append(l[:2], append([]map[string]any{unknown}, l[2:]...)...))
+		}(), ""},
+		{"locking commit_ok without its lease", func() string {
+			l := goodLines()
+			for _, m := range l {
+				m["strategy"] = "locking"
+			}
+			l[1]["leaseId"], l[1]["fencingGeneration"] = "L1", 4294967297
+			l[2]["readValue"], l[2]["readVersion"] = nil, nil
+			return marshal(l)
+		}(), ""},
+		{"locking commit_ok with a different lease", func() string {
+			l := goodLines()
+			for _, m := range l {
+				m["strategy"] = "locking"
+			}
+			l[1]["leaseId"], l[1]["fencingGeneration"] = "L1", 4294967297
+			l[2]["leaseId"] = "L2"
+			return marshal(l)
+		}(), `has leaseId "L2"`},
+		{"committedVersion on commit_invoke", set(1, "committedVersion", 1), "committedVersion is only set on commit_ok and txn_done"},
 		{"lease fields under occ", set(1, "leaseId", "L1"), "only set under locking"},
 		{"locking commit without its lease", func() string {
 			l := goodLines()

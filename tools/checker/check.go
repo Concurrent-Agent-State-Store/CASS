@@ -160,7 +160,13 @@ func newChecker(strategy string, ring *shard.Ring, dumps []walDump) *checker {
 func (c *checker) addEvent(e event) {
 	c.keys[e.Key] = true
 	where := fmt.Sprintf("%s:%d", e.file, e.line)
-	c.counts.WastedMs += e.WastedMs
+	// docs/api.md sets wastedMs on attempts that end without committing. A
+	// txn_done ends a transaction that committed, so its wastedMs is not new
+	// waste: some agents repeat the transaction's total there, and adding it
+	// would count the same think time twice.
+	if e.Event.Event != api.EventTxnDone {
+		c.counts.WastedMs += e.WastedMs
+	}
 	if e.TxnID != nil {
 		c.txnLastSeq[*e.TxnID] = e.seq
 	}

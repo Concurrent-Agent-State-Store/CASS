@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # The dashboard JSON refers to this uid. Do not change one without the other.
+    uid: cass-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Must equal scrape_interval in deploy/prometheus/prometheus.yml, so that
+      # $__rate_interval is computed from the real scrape interval.
+      timeInterval: 5s
+      httpMethod: POST

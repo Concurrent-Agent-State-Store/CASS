@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: cass
+    orgId: 1
+    type: file
+    # Edits made in the UI are not written back to the file; see
+    # docs/observability.md for how to export a changed dashboard.
+    allowUiUpdates: true
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

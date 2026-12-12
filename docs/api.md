@@ -202,15 +202,15 @@ Package `pkg/client` (the Go client library added in issue #3) is deliberately *
 
 The mock server takes `--strategy`, `--port`, `--node-id`, `--lease-ttl` and `--lease-max-lifetime`. It has no sharding, persistence or WAL, and reports `epoch: 1`.
 
-Until the issues named below land, `cmd/storage` is an interim build:
+`cmd/storage` is the real storage node (sharding #3, WAL and dedup #4, locking #7 have all landed). Notes on its behaviour:
 
-- `--strategy` takes `baseline` or `occ`; `locking` is refused at startup until issue #7.
+- `--strategy` takes `baseline`, `occ` or `locking` (issue #7). A locking node reads its epoch from the WAL and bumps it on each start, so with `--data-dir` the fencing generation is durable across a restart. `--lease-ttl` and `--lease-max-lifetime` (both in the flag table above) configure it and must each be at least 1ms.
 - `--port` must be 1 to 65535 and `--node-id` must be non-empty.
 - With `--shards <file>`: the node loads that shard map, requires `--node-id` to be a node in it, and answers 421 for any key it does not own (the cluster behaviour the Go client and `cmd/clusterdemo` rely on).
 - Without `--shards`: the node owns every key and never answers 421. This is the single-node default used by `scripts/demo_lost_update.sh` and the frozen tests, not production behaviour.
 - `--data-dir` holds the write-ahead log (`WAL`) and the node epoch (`EPOCH`), both added in issue #4. With it, a commit is appended to the log, and fsynced when `--fsync` is set, before the node acknowledges it; on start the node replays the log, rebuilds values, versions and the deduplication table, and bumps the epoch once. Without it the node runs in memory only: no durability, no deduplication, and `epoch: 1` on every start.
 - Deduplication is therefore active only with `--data-dir`. A retried `requestId` that already committed returns the original recorded result and does not apply the write again, and the table survives a restart because it is rebuilt from the log. Without `--data-dir` a retried baseline `put` is applied a second time and the version bumps again; a retried `commit-occ` is re-evaluated against the current version and typically comes back as `conflict` once the first attempt landed.
-- Lease endpoints answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
+- Lease endpoints are served on a `locking` node (acquire, renew, release, and `commit-locked` validated under the key's stripe lock). On a `baseline` or `occ` node they still answer `rejected`, and `commit-locked` validates its body and then answers `rejected`.
 
 ### 7.1 Shard map file format
 

@@ -90,7 +90,7 @@ Leases exist only under `--strategy locking`. Full detail is in [docs/api.md](do
 
 **Synthetic think times calibrated from real LLM runs.** Real model calls are slow, costly, and non-deterministic, which makes sweeps unrepeatable. The workload generator samples think times from a distribution (`--think-file`) measured from real agent runs in issue #10, so experiments stay reproducible under a fixed seed while keeping a realistic think-time shape.
 
-**The WAL is ground truth, not the agent history.** Agent records can be incomplete in exactly the cases that matter: a crashed agent writes no closing event, and an agent whose commit response is lost does not know whether its write landed. The server's WAL records every applied write in log order, so `tools/waldump` is what the checker in issue #8 validates against.
+**The WAL is ground truth, not the agent history.** Agent records can be incomplete in exactly the cases that matter: a crashed agent writes no closing event, and an agent whose commit response is lost does not know whether its write landed. The server's WAL records every applied write in log order, so `tools/waldump` is what the checker (`tools/checker`, issue #8) validates against.
 
 **No node-to-node traffic.** Each key has one owner, so a correct client never needs a node to forward anything. Keeping nodes mutually unaware removes replication, consensus, and the failure modes that come with them, at the cost of ruling out multi-key transactions across shards.
 
@@ -148,7 +148,27 @@ go run ./tools/waldump /tmp/cass-local-data/node-1/WAL
 
 One JSON line per committed write in log order, in the format of [docs/api.md](docs/api.md) section 8. Summing the three nodes' output for the run above gives 1034 lines, matching the agent history exactly. This is the checker's ground truth, not the agent records.
 
-**6. Tests:**
+**6. Check the run for correctness** with `tools/checker` (issue #8). Dump each node's WAL to a file, then give the checker the histories and the dumps:
+
+```bash
+for i in 1 2 3; do go run ./tools/waldump /tmp/cass-local-data/node-$i/WAL > wal-node-$i.jsonl; done
+```
+
+```bash
+go run ./tools/checker --run demo --wal node-1=wal-node-1.jsonl --wal node-2=wal-node-2.jsonl --wal node-3=wal-node-3.jsonl --shards config/shards.local.json .
+```
+
+It prints PASS, FAIL or SKIP for each check (chain whole, no duplicate application, serial order, no lost updates, fencing never goes back, agents saw the truth, and more) and exits 0 when none failed, 1 when one did, 2 when the input could not be read. On an `occ` or `locking` run every check passes; a `baseline` run fails "no lost updates".
+
+**7. Bring up the metrics dashboards** (issue #11), Prometheus and Grafana, alongside the Docker cluster. They live behind a Compose profile, so a plain `docker compose up` does not start them:
+
+```bash
+docker compose --profile obs up -d --wait
+```
+
+Grafana is at `http://127.0.0.1:3000` (anonymous viewer access on) and Prometheus at `http://127.0.0.1:9090`. See [docs/observability.md](docs/observability.md). Stop them with `docker compose --profile obs down -v`.
+
+**8. Tests:**
 
 ```bash
 go test -race ./...
@@ -158,14 +178,14 @@ go test -race ./...
 
 The quickstart is honest about the current state of `main`:
 
-- **`--strategy locking` is refused by `cmd/storage`** until issue #7 lands. Locking is implemented (`internal/lease`, issue #6) and works today against `cmd/mockserver`, which is how the locking workload has been exercised, but not yet against the real storage node.
-- **The history-based checker is issue #8** and does not exist yet. Until then, the invariant is checked by hand: for `occ` and `locking`, `txn_done` count equals the final version equals the final counter value.
+- **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. What remains of #7 is wiring the locking agent loop into `scripts/cluster_local.sh` and `cmd/clusterdemo`, which still accept only baseline and occ.
+- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. What remains of #8 is wiring it into the issue #9 fault-injection scripts. Until then, run it by hand as shown under [Rerunning experiments](#rerunning-experiments).
 - **Deduplication requires `--data-dir`.** Without it a node runs in memory with no WAL and no dedup. `scripts/cluster_local.sh` always passes one.
 - **EC2 deployment and the experiment sweeps are issue #12.** The commands here are local only.
 
 ## Use CASS from your own agents
 
-CASS is plain HTTP and JSON with no client library requirement, so agents in any language can use it. Other teams are welcome to point their agents at our store; it helps us test under workloads we did not write.
+CASS is plain HTTP and JSON with no client library requirement, so agents in any language can use it. Other teams are welcome to point their agents at our store; it helps us test under workloads we did not write. A worked example using a real model is in [`agents/llm/`](agents/llm/README.md) (issue #10): standard-library Python, runs against the mock or a real cluster, and measures the think times that feed the synthetic sweeps.
 
 Two rules you must implement:
 
@@ -203,10 +223,11 @@ Status mapping, identifier formats, and the full endpoint list are in [docs/api.
 | Path | What it is |
 |---|---|
 | `docs/api.md` | The frozen contract. Changes need all three members' agreement |
-| `cmd/storage/` | The storage node. `baseline` and `occ` today; `locking` in issue #7 |
+| `cmd/storage/` | The storage node. `baseline`, `occ` and `locking` (issue #7) |
 | `cmd/workload/` | Synthetic read-think-write agent workload generator (issue #5) |
 | `cmd/mockserver/` | The frozen-contract mock (issue #1). All three strategies, no sharding or persistence |
 | `cmd/clusterdemo/` | Lost-update demo against a running cluster |
+| `agents/llm/` | Real-LLM agent client and think-time measurement, Python (issue #10) |
 | `internal/wal/` | Write-ahead log, records, and node epoch (issue #4) |
 | `internal/lease/` | Lease manager: acquire, renew, validate, release, fencing (issue #6) |
 | `internal/workload/` | Agent loop, backoff, think-time sampling, history writer |
@@ -216,6 +237,8 @@ Status mapping, identifier formats, and the full endpoint list are in [docs/api.
 | `internal/metrics/` | Prometheus collectors (names in api.md section 4) |
 | `pkg/client/` | Go client library. Routes keys, follows one 421, classifies failures. Deliberately not frozen |
 | `tools/waldump/` | Prints a WAL as JSON lines (api.md section 8) |
+| `tools/checker/` | History-based correctness checker (issue #8) |
+| `deploy/prometheus/`, `deploy/grafana/` | Prometheus and Grafana config for the observability stack (issue #11) |
 | `config/shards.{local,docker,ec2}.json` | Shard maps. The test suite cross-validates that all three agree on key ownership |
 | `scripts/` | Demo and cluster scripts |
 

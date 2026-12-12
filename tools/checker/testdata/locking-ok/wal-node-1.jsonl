@@ -1,0 +1,2 @@
+{"key":"k0","value":"1","version":1,"requestId":"aaaa-t1-a1-c","result":"committed","fencingGeneration":18446744065119617025}
+{"key":"k0","value":"2","version":2,"requestId":"aaaa-t2-a1-c","result":"committed","fencingGeneration":18446744069414584327}

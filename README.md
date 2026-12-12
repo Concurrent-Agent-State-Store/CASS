@@ -112,9 +112,9 @@ Prints `baseline final counter = 1` and `occ final counter = 50` for 50 agents a
 scripts/demo_cluster.sh
 ```
 
-Builds the image, brings up three nodes, runs `cmd/clusterdemo` under `baseline` then `occ`, and tears the cluster down. `N=100 scripts/demo_cluster.sh` raises contention.
+Builds the image, brings up three nodes, runs `cmd/clusterdemo` under `baseline`, then `occ`, then `locking`, and tears the cluster down. Baseline loses updates; OCC and locking end at exactly N. `N=100 scripts/demo_cluster.sh` raises contention.
 
-**3. Host-side 3-node cluster, no Docker.** This one stays in the foreground, so stop it from another shell:
+**3. Host-side 3-node cluster, no Docker.** Takes `baseline`, `occ` or `locking`. This one stays in the foreground, so stop it from another shell:
 
 ```bash
 scripts/cluster_local.sh occ
@@ -178,8 +178,8 @@ go test -race ./...
 
 The quickstart is honest about the current state of `main`:
 
-- **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. What remains of #7 is wiring the locking agent loop into `scripts/cluster_local.sh` and `cmd/clusterdemo`, which still accept only baseline and occ.
-- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. What remains of #8 is wiring it into the issue #9 fault-injection scripts. Until then, run it by hand as shown under [Rerunning experiments](#rerunning-experiments).
+- **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. `scripts/cluster_local.sh locking` starts a locking cluster, and `cmd/clusterdemo` and `scripts/demo_cluster.sh` run the demo under locking too. The single-node `scripts/demo_lost_update.sh` still shows only baseline and occ.
+- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. The fault-injection scripts in `scripts/faults/` (issue #9) run it after every scenario; for an ordinary run, use it by hand as in step 6 above.
 - **Deduplication requires `--data-dir`.** Without it a node runs in memory with no WAL and no dedup. `scripts/cluster_local.sh` always passes one.
 - **EC2 deployment and the experiment sweeps are issue #12.** The commands here are local only.
 

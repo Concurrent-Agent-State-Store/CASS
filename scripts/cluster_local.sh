@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts three storage nodes on 127.0.0.1:8081-8083 using config/shards.local.json.
 # Useful for host-side testing without Docker. Logs land in /tmp/cass-local-*.log.
-# Usage: scripts/cluster_local.sh [baseline|occ]      start the cluster
+# Usage: scripts/cluster_local.sh [baseline|occ|locking]  start the cluster (default occ)
 #        scripts/cluster_local.sh --stop              stop any running cluster
 set -euo pipefail
 
@@ -50,7 +50,7 @@ if [[ "${1:-}" == "--stop" ]]; then
 fi
 
 STRATEGY="${1:-occ}"
-case "$STRATEGY" in baseline|occ) ;; *) echo "strategy must be baseline or occ" >&2; exit 2 ;; esac
+case "$STRATEGY" in baseline|occ|locking) ;; *) echo "strategy must be baseline, occ or locking" >&2; exit 2 ;; esac
 
 command -v go >/dev/null || { echo "go not found on PATH" >&2; exit 1; }
 

@@ -1,0 +1,23 @@
+{
+  "strategy": "locking",
+  "files": 1,
+  "events": 1849,
+  "commits": 36,
+  "crashes": [
+    {
+      "file": "results/faults/20261212T210210Z/agent-crash-locking/history-agent-crash-locking-9f30ed6d.jsonl",
+      "agent": "9f30ed6d-agent-0",
+      "key": "k0",
+      "at": 1797109358486,
+      "leaseFreeMs": 2007,
+      "commitsAfter": 23
+    }
+  ],
+  "cutoffs": [],
+  "retriedRequests": 0,
+  "retriedAnswered": 0,
+  "unknownEvents": 0,
+  "unavailableMs": 0,
+  "commitsAfter": -1,
+  "failures": []
+}

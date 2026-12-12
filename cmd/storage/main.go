@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
@@ -186,6 +187,7 @@ func parseFlags(args []string, out io.Writer) (node.Config, storageOpts, int, er
 	fsync := fs.Bool("fsync", true, "fsync the WAL before acknowledging a commit (docs/api.md section 7)")
 	leaseTTL := fs.Duration("lease-ttl", 5*time.Second, "default and maximum lease TTL (locking only)")
 	leaseMax := fs.Duration("lease-max-lifetime", 120*time.Second, "maximum lease lifetime from acquisition (locking only)")
+	dropProb := fs.Float64("drop-response-prob", 0, "fault injection (#9): chance that a commit is applied but its reply is dropped; needs --data-dir")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return node.Config{}, storageOpts{}, 0, err
@@ -211,7 +213,22 @@ func parseFlags(args []string, out io.Writer) (node.Config, storageOpts, int, er
 		return node.Config{}, storageOpts{}, 0, errors.New("--node-id must not be empty")
 	}
 
+	// Below 1, so a retry always has a chance to get through. Written this
+	// way so NaN fails too.
+	if !(*dropProb >= 0 && *dropProb < 1) {
+		return node.Config{}, storageOpts{}, 0, errors.New("--drop-response-prob must be at least 0 and below 1")
+	}
+	// Without the WAL there is no dedup table, so the client's retry would
+	// apply the write a second time.
+	if *dropProb > 0 && *dataDir == "" {
+		return node.Config{}, storageOpts{}, 0, errors.New("--drop-response-prob needs --data-dir, so retries are deduplicated")
+	}
+
 	cfg := node.Config{Strategy: st, NodeID: *nodeID, Epoch: 1, LeaseTTL: *leaseTTL, LeaseMaxLifetime: *leaseMax}
+	if *dropProb > 0 {
+		p := *dropProb
+		cfg.DropResponse = func() bool { return rand.Float64() < p }
+	}
 	if *shardsPath != "" {
 		m, err := shard.Load(*shardsPath)
 		if err != nil {

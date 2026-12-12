@@ -1,0 +1,5 @@
+# Raw output of scripts/faults/. Regenerate with scripts/faults/run_all.sh.
+# The summary, checker and faultstats reports, run configs and times are kept.
+history-*.jsonl
+wal-*.jsonl
+*.log

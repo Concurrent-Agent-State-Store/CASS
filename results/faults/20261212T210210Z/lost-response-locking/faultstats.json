@@ -1,0 +1,14 @@
+{
+  "strategy": "locking",
+  "files": 1,
+  "events": 1585,
+  "commits": 67,
+  "crashes": [],
+  "cutoffs": [],
+  "retriedRequests": 11,
+  "retriedAnswered": 11,
+  "unknownEvents": 13,
+  "unavailableMs": 569,
+  "commitsAfter": -1,
+  "failures": []
+}

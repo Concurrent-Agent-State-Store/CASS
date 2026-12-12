@@ -1,0 +1,5 @@
+strategy locking, 1 history file(s), 3419 events, 42 commits
+rogue cut off: 7b839014-agent-0 on k0, held 8015 ms, key blocked 8002 ms
+retried requestIds 0 (answered 0), commit_unknown events 0
+unavailableMs 0
+PASS

@@ -1,0 +1,14 @@
+{
+  "strategy": "occ",
+  "files": 1,
+  "events": 970,
+  "commits": 143,
+  "crashes": [],
+  "cutoffs": [],
+  "retriedRequests": 2,
+  "retriedAnswered": 2,
+  "unknownEvents": 13,
+  "unavailableMs": 12197,
+  "commitsAfter": 40,
+  "failures": []
+}

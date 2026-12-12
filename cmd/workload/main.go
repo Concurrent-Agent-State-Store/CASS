@@ -190,6 +190,12 @@ func parseFlags(args []string, out io.Writer) (workload.Config, string, error) {
 		// silently picking one.
 		return workload.Config{}, "", errors.New("--crash-agent-after and --rogue-renewer are mutually exclusive")
 	}
+	if *rogueRenewer && st != api.Locking {
+		// Only the locking path has a lease to hold. Under occ or baseline
+		// the flag would do nothing, and a run would look like a passed
+		// rogue test when no fault was injected.
+		return workload.Config{}, "", errors.New("--rogue-renewer needs --strategy locking: there is no lease to hold otherwise")
+	}
 	if *thinkFile != "" {
 		// Validate the file at startup so a bad path is caught before any
 		// agent spins up.

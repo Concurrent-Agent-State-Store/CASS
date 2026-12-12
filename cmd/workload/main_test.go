@@ -50,6 +50,9 @@ func TestParseFlagsRejects(t *testing.T) {
 		{[]string{"--shards", "x", "--strategy", "occ", "--agents", "0"}, "--agents must be"},
 		{[]string{"--shards", "x", "--strategy", "occ", "--keys", "0"}, "--keys must be"},
 		{[]string{"--shards", "x", "--strategy", "occ", "--hot-key-p", "2"}, "--hot-key-p"},
+		{[]string{"--shards", "x", "--strategy", "locking", "--rogue-renewer", "--crash-agent-after", "1s"}, "mutually exclusive"},
+		{[]string{"--shards", "x", "--strategy", "occ", "--rogue-renewer"}, "--rogue-renewer needs --strategy locking"},
+		{[]string{"--shards", "x", "--strategy", "baseline", "--rogue-renewer"}, "--rogue-renewer needs --strategy locking"},
 	} {
 		_, _, err := parseFlags(tc.args, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), tc.wantErr) {

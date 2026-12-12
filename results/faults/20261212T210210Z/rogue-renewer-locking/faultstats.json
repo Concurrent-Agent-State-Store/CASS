@@ -1,0 +1,24 @@
+{
+  "strategy": "locking",
+  "files": 1,
+  "events": 3419,
+  "commits": 42,
+  "crashes": [],
+  "cutoffs": [
+    {
+      "file": "results/faults/20261212T210210Z/rogue-renewer-locking/history-rogue-renewer-locking-7b839014.jsonl",
+      "agent": "7b839014-agent-0",
+      "key": "k0",
+      "acquiredAt": 1797109424192,
+      "expiredAt": 1797109432207,
+      "heldMs": 8015,
+      "blockedMs": 8002
+    }
+  ],
+  "retriedRequests": 0,
+  "retriedAnswered": 0,
+  "unknownEvents": 0,
+  "unavailableMs": 0,
+  "commitsAfter": -1,
+  "failures": []
+}

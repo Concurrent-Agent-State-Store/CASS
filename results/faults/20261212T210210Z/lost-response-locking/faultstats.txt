@@ -1,0 +1,4 @@
+strategy locking, 1 history file(s), 1585 events, 67 commits
+retried requestIds 11 (answered 11), commit_unknown events 13
+unavailableMs 569
+PASS

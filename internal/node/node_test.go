@@ -46,13 +46,15 @@ type harness struct {
 
 func start(t *testing.T, strategy api.Strategy) *harness {
 	t.Helper()
+	return startWith(t, Config{Strategy: strategy, NodeID: "test-node", Epoch: 1})
+}
+
+// startWith runs a node with cfg. It sets the logger so tests can read the logs.
+func startWith(t *testing.T, cfg Config) *harness {
+	t.Helper()
 	logs := &syncBuffer{}
-	srv := New(Config{
-		Strategy: strategy,
-		NodeID:   "test-node",
-		Epoch:    1,
-		Logger:   slog.New(slog.NewJSONHandler(logs, nil)),
-	})
+	cfg.Logger = slog.New(slog.NewJSONHandler(logs, nil))
+	srv := New(cfg)
 	ts := httptest.NewServer(srv.Handler())
 	// The default transport keeps 2 idle connections per host, so 100 concurrent
 	// agents would churn through ephemeral ports; keep enough idle to reuse.

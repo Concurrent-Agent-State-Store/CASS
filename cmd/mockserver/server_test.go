@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -287,6 +288,24 @@ func TestTTLIsCappedAtServerDefault(t *testing.T) {
 	}
 }
 
+func TestHugeTTLIsCappedWithoutOverflow(t *testing.T) {
+	// converted to a Duration in ns, these wrap around to 1ms and to -1ms
+	for _, ttlMs := range []int64{288230376151711745, math.MaxInt64} {
+		h := start(t, api.Locking)
+		if a := h.acquire("k0", ttlMs); a.Result != api.ResultAcquired {
+			t.Fatalf("ttlMs %d: acquire %+v", ttlMs, a)
+		}
+		h.clock.Advance(499 * time.Millisecond)
+		if r := h.acquire("k0", 0); r.Result != api.ResultHeld {
+			t.Fatalf("ttlMs %d: at 499ms %+v, want held", ttlMs, r)
+		}
+		h.clock.Advance(1 * time.Millisecond)
+		if r := h.acquire("k0", 0); r.Result != api.ResultAcquired {
+			t.Fatalf("ttlMs %d: at 500ms %+v, want acquired", ttlMs, r)
+		}
+	}
+}
+
 func TestLockedCommitHappyPathAndFencing(t *testing.T) {
 	h := start(t, api.Locking)
 	a := h.acquire("k0", 0)
@@ -425,6 +444,67 @@ func TestStrictBodiesOnOtherEndpoints(t *testing.T) {
 	}
 }
 
+// encoding/json matches names without regard to case, so "VALUE" must be
+// checked by the server or it would overwrite "value".
+func TestCommitFieldNamesMatchExactly(t *testing.T) {
+	base := start(t, api.Baseline)
+	occ := start(t, api.OCC)
+	lock := start(t, api.Locking)
+	a := lock.acquire("k0", 0)
+	// each case has its own requestId, so a wrongly accepted case cannot
+	// make a later case fail as a reused requestId instead
+	locked := fmt.Sprintf(`{"leaseId":%q,"fencingGeneration":%d,"value":"1","requestId":`, a.LeaseID, a.FencingGeneration)
+	cases := []struct {
+		name       string
+		h          *harness
+		path, body string
+	}{
+		{"put with VALUE", base, "/kv/k0/put", `{"value":"1","requestId":"r1","VALUE":"999"}`},
+		{"put with RequestId", base, "/kv/k0/put", `{"value":"1","requestId":"r2","RequestId":"r9"}`},
+		{"commit-occ with VALUE", occ, "/kv/k0/commit-occ", `{"expectedVersion":0,"value":"1","requestId":"r3","VALUE":"999"}`},
+		{"commit-occ with ExpectedVersion", occ, "/kv/k0/commit-occ", `{"expectedVersion":0,"value":"1","requestId":"r4","ExpectedVersion":5}`},
+		{"commit-locked with VALUE", lock, "/kv/k0/commit-locked", locked + `"r5","VALUE":"999"}`},
+		{"commit-locked with LeaseID", lock, "/kv/k0/commit-locked", locked + `"r6","LeaseID":"x"}`},
+		{"null put body", base, "/kv/k0/put", `null`},
+		{"null commit-occ body", occ, "/kv/k0/commit-occ", `null`},
+		{"null commit-locked body", lock, "/kv/k0/commit-locked", `null`},
+	}
+	for _, c := range cases {
+		if code := c.h.rawPost(c.path, c.body); code != 400 {
+			t.Errorf("%s: status %d, want 400", c.name, code)
+		}
+		if g := c.h.get("k0"); g.Version != 0 {
+			t.Errorf("%s: a rejected request wrote to k0: %+v", c.name, g)
+		}
+	}
+}
+
+func TestLeaseFieldNamesMatchExactly(t *testing.T) {
+	h := start(t, api.Locking)
+	bad := []string{`{"TTLMS":100}`, `{"ttlms":100}`, `null`}
+	for _, body := range bad {
+		if code := h.rawPost("/kv/k0/lease", body); code != 400 {
+			t.Errorf("acquire with %s: status %d, want 400", body, code)
+		}
+	}
+	// the bad calls must not have taken the lease
+	a := h.acquire("k0", 0)
+	if a.Result != api.ResultAcquired {
+		t.Fatalf("acquire after bad bodies: %+v, want acquired", a)
+	}
+	h.clock.Advance(400 * time.Millisecond)
+	for _, body := range bad {
+		if code := h.rawPost("/kv/k0/lease/"+a.LeaseID+"/renew", body); code != 400 {
+			t.Errorf("renew with %s: status %d, want 400", body, code)
+		}
+	}
+	// the bad renews must not have extended the lease past 500ms
+	h.clock.Advance(100 * time.Millisecond)
+	if r := h.renew("k0", a.LeaseID); r != api.ResultExpired {
+		t.Fatalf("renew at 500ms: %s, want expired", r)
+	}
+}
+
 func TestInactiveStrategyEndpointsReturnRejected(t *testing.T) {
 	occ := start(t, api.OCC)
 	var c api.CommitResponse
@@ -486,6 +566,65 @@ func TestMetricsExposeFrozenNames(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("metrics missing %q", want)
+		}
+	}
+}
+
+func TestNonCanonicalPathIs400NotRedirect(t *testing.T) {
+	h := start(t, api.OCC)
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/kv//a/commit-occ", `{"expectedVersion":0,"value":"x","requestId":"c-t1-a1-c"}`},
+		{"POST", "/kv/./a/commit-occ", `{"expectedVersion":0,"value":"x","requestId":"c-t2-a1-c"}`},
+		{"GET", "/kv/a/", ""},
+		{"GET", "//healthz", ""},
+	} {
+		req, err := http.NewRequest(tc.method, h.url+tc.path, strings.NewReader(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := noFollow.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s %s: status %d, want 400", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+	if g := h.get("a"); g.Version != 0 {
+		t.Fatalf("key a was written through a non-canonical path: %+v", g)
+	}
+}
+
+func TestRejectedLeaseCallsAreNotCountedInLeasesTotal(t *testing.T) {
+	h := start(t, api.OCC)
+	h.acquire("k0", 0)
+	h.renew("k0", "l1")
+	h.release("k0", "l1")
+	resp, err := http.Get(h.url + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if strings.Contains(string(b), `cass_leases_total{result="rejected"}`) {
+		t.Fatal(`cass_leases_total has a "rejected" series, which docs/api.md §4 does not allow`)
+	}
+}
+
+// A malformed lease body is a 400 under every strategy, as with commit bodies.
+func TestLeaseBodyValidatedBeforeStrategyGate(t *testing.T) {
+	for _, st := range []api.Strategy{api.OCC, api.Locking} {
+		h := start(t, st)
+		for _, tc := range []struct{ path, body string }{
+			{"/kv/k0/lease", "garbage"},
+			{"/kv/k0/lease", `{"ttlMs":-1}`},
+			{"/kv/k0/lease/l1/renew", `{"ttlMs":-1}`},
+		} {
+			if code := h.rawPost(tc.path, tc.body); code != 400 {
+				t.Errorf("%s: POST %s %s: status %d, want 400", st, tc.path, tc.body, code)
+			}
 		}
 	}
 }

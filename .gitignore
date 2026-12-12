@@ -9,6 +9,11 @@
 /run-*.json
 /data/
 
+# Python (agents/llm) and its default output directory
+__pycache__/
+*.pyc
+llm-out/
+
 # Editors and OS
 .idea/
 .vscode/

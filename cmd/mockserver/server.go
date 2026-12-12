@@ -1,25 +1,20 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/api"
 	"github.com/Concurrent-Agent-State-Store/CASS/internal/lease"
+	"github.com/Concurrent-Agent-State-Store/CASS/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-const (
-	mockEpoch    uint32 = 1
-	maxBodyBytes        = 1 << 20
-)
+const mockEpoch uint32 = 1
 
 type Config struct {
 	Strategy         api.Strategy
@@ -57,11 +52,8 @@ type Server struct {
 	leases  map[string]*leaseRecord
 	counter uint32
 
-	reg      *prometheus.Registry
-	requests *prometheus.CounterVec
-	duration *prometheus.HistogramVec
-	commits  *prometheus.CounterVec
-	leaseOps *prometheus.CounterVec
+	reg *prometheus.Registry
+	m   *metrics.Server
 }
 
 type realClock struct{}
@@ -72,31 +64,15 @@ func NewServer(cfg Config) *Server {
 	if cfg.Clock == nil {
 		cfg.Clock = realClock{}
 	}
-	s := &Server{
+	reg := prometheus.NewRegistry()
+	return &Server{
 		cfg:    cfg,
 		data:   map[string]entry{},
 		dedup:  map[string]dedupRecord{},
 		leases: map[string]*leaseRecord{},
-		reg:    prometheus.NewRegistry(),
-		requests: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "cass_requests_total", Help: "Requests by op, result and strategy.",
-		}, []string{"op", "result", "strategy"}),
-		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "cass_request_duration_seconds", Help: "Request latency by op and strategy.",
-			Buckets: prometheus.DefBuckets,
-		}, []string{"op", "strategy"}),
-		commits: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "cass_commits_total", Help: "Commit outcomes by result and strategy.",
-		}, []string{"result", "strategy"}),
-		leaseOps: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "cass_leases_total", Help: "Lease outcomes by result.",
-		}, []string{"result"}),
+		reg:    reg,
+		m:      metrics.NewServer(reg),
 	}
-	walFsync := prometheus.NewHistogram(prometheus.HistogramOpts{
-		Name: "cass_wal_fsync_duration_seconds", Help: "WAL fsync latency. Always empty on the mock.",
-	})
-	s.reg.MustRegister(s.requests, s.duration, s.commits, s.leaseOps, walFsync)
-	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -110,7 +86,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /kv/{key}/lease/{leaseId}", s.route("lease_release", s.handleRelease))
 	mux.HandleFunc("GET /healthz", s.route("healthz", s.handleHealthz))
 	mux.Handle("GET /metrics", promhttp.HandlerFor(s.reg, promhttp.HandlerOpts{}))
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// See api.CanonicalPath: a redirect would send the client to another key.
+		if !api.CanonicalPath(r.URL.Path) {
+			writeJSON(w, badRequest("non-canonical path %q", r.URL.Path))
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 // reply is what every handler returns; route writes it and records metrics.
@@ -135,21 +118,25 @@ func (s *Server) route(op string, h func(*http.Request) reply) http.HandlerFunc 
 		start := time.Now()
 		if key := r.PathValue("key"); op != "healthz" && !api.ValidKey(key) {
 			writeJSON(w, badRequest("invalid key %q", key))
-			s.requests.WithLabelValues(op, "bad_request", strategy).Inc()
+			s.m.Requests.WithLabelValues(op, "bad_request", strategy).Inc()
+			s.m.Duration.WithLabelValues(op, strategy).Observe(time.Since(start).Seconds())
 			return
 		}
 		rep := h(r)
 		writeJSON(w, rep)
-		s.requests.WithLabelValues(op, rep.result, strategy).Inc()
-		s.duration.WithLabelValues(op, strategy).Observe(time.Since(start).Seconds())
+		s.m.Requests.WithLabelValues(op, rep.result, strategy).Inc()
+		s.m.Duration.WithLabelValues(op, strategy).Observe(time.Since(start).Seconds())
 		if rep.status == http.StatusOK {
 			switch op {
 			case "put", "commit_occ", "commit_locked":
 				if !rep.replay {
-					s.commits.WithLabelValues(rep.result, strategy).Inc()
+					s.m.Commits.WithLabelValues(rep.result, strategy).Inc()
 				}
 			case "lease_acquire", "lease_renew", "lease_release":
-				s.leaseOps.WithLabelValues(rep.result).Inc()
+				// "rejected" is not a cass_leases_total result in docs/api.md §4.
+				if rep.result != api.ResultRejected {
+					s.m.Leases.WithLabelValues(rep.result).Inc()
+				}
 			}
 		}
 	}
@@ -159,46 +146,6 @@ func writeJSON(w http.ResponseWriter, rep reply) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(rep.status)
 	_ = json.NewEncoder(w).Encode(rep.body)
-}
-
-// decode parses one JSON object strictly: no unknown fields, no trailing data,
-// and every name in required present and not null. Go would otherwise zero a
-// missing field, turning a client bug into a silent write. An empty body is
-// allowed only when emptyOK.
-func decode(r *http.Request, dst any, emptyOK bool, required ...string) error {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
-	if err != nil {
-		return err
-	}
-	if len(body) > maxBodyBytes {
-		return errors.New("body too large")
-	}
-	if len(bytes.TrimSpace(body)) == 0 {
-		if emptyOK {
-			return nil
-		}
-		return errors.New("empty body")
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return err
-	}
-	if dec.Decode(&struct{}{}) != io.EOF {
-		return errors.New("unexpected data after the JSON object")
-	}
-	if len(required) > 0 {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(body, &fields); err != nil {
-			return err
-		}
-		for _, f := range required {
-			if v, present := fields[f]; !present || string(v) == "null" {
-				return fmt.Errorf("missing field %q", f)
-			}
-		}
-	}
-	return nil
 }
 
 func (s *Server) handleGet(r *http.Request) reply {
@@ -248,7 +195,7 @@ func (s *Server) commit(owner api.Strategy, key, value, requestID string, check 
 
 func (s *Server) handlePut(r *http.Request) reply {
 	var req api.PutRequest
-	if err := decode(r, &req, false, "value", "requestId"); err != nil {
+	if err := api.DecodeBody(r.Body, &req, false, "value", "requestId"); err != nil {
 		return badRequest("bad body: %v", err)
 	}
 	return s.commit(api.Baseline, r.PathValue("key"), req.Value, req.RequestID, func(entry) bool { return true })
@@ -256,7 +203,7 @@ func (s *Server) handlePut(r *http.Request) reply {
 
 func (s *Server) handleCommitOCC(r *http.Request) reply {
 	var req api.CommitOCCRequest
-	if err := decode(r, &req, false, "expectedVersion", "value", "requestId"); err != nil {
+	if err := api.DecodeBody(r.Body, &req, false, "expectedVersion", "value", "requestId"); err != nil {
 		return badRequest("bad body: %v", err)
 	}
 	return s.commit(api.OCC, r.PathValue("key"), req.Value, req.RequestID, func(cur entry) bool {
@@ -266,7 +213,7 @@ func (s *Server) handleCommitOCC(r *http.Request) reply {
 
 func (s *Server) handleCommitLocked(r *http.Request) reply {
 	var req api.CommitLockedRequest
-	if err := decode(r, &req, false, "leaseId", "fencingGeneration", "value", "requestId"); err != nil {
+	if err := api.DecodeBody(r.Body, &req, false, "leaseId", "fencingGeneration", "value", "requestId"); err != nil {
 		return badRequest("bad body: %v", err)
 	}
 	key := r.PathValue("key")
@@ -285,18 +232,15 @@ func (s *Server) validLocked(key, leaseID string, gen uint64) bool {
 // ttlFrom applies the ttlMs rules: missing or 0 means the default, larger
 // values are capped at the default, negative values are a client bug.
 func (s *Server) ttlFrom(r *http.Request) (time.Duration, error) {
-	var req api.LeaseRequest
-	if err := decode(r, &req, true); err != nil {
+	req, err := api.DecodeLeaseBody(r.Body)
+	if err != nil {
 		return 0, err
 	}
-	if req.TTLMs < 0 {
-		return 0, errors.New("ttlMs must not be negative")
+	// Compare in milliseconds first: converting a huge ttlMs to a Duration overflows.
+	if req.TTLMs == 0 || req.TTLMs > s.cfg.LeaseTTL.Milliseconds() {
+		return s.cfg.LeaseTTL, nil
 	}
-	ttl := time.Duration(req.TTLMs) * time.Millisecond
-	if ttl == 0 || ttl > s.cfg.LeaseTTL {
-		ttl = s.cfg.LeaseTTL
-	}
-	return ttl, nil
+	return time.Duration(req.TTLMs) * time.Millisecond, nil
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -306,13 +250,15 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
+// Acquire and renew validate the body before the strategy gate, like the
+// commit endpoints, so a malformed body is a 400 under every strategy.
 func (s *Server) handleAcquire(r *http.Request) reply {
-	if s.cfg.Strategy != api.Locking {
-		return ok(api.LeaseResponse{Result: api.ResultRejected}, api.ResultRejected)
-	}
 	ttl, err := s.ttlFrom(r)
 	if err != nil {
 		return badRequest("bad body: %v", err)
+	}
+	if s.cfg.Strategy != api.Locking {
+		return ok(api.LeaseResponse{Result: api.ResultRejected}, api.ResultRejected)
 	}
 	key := r.PathValue("key")
 	s.mu.Lock()
@@ -327,19 +273,21 @@ func (s *Server) handleAcquire(r *http.Request) reply {
 		id:         fmt.Sprintf("l%x", gen),
 		gen:        gen,
 		acquiredAt: now,
-		expiresAt:  minTime(now.Add(ttl), now.Add(s.cfg.LeaseMaxLifetime)),
+		// docs/api.md §1.1: acquire sets expiresAt = now + ttl. ttlFrom already
+		// caps ttl at --lease-ttl; the --lease-max-lifetime cap applies only on renew.
+		expiresAt: now.Add(ttl),
 	}
 	s.leases[key] = l
 	return ok(api.LeaseResponse{Result: api.ResultAcquired, LeaseID: l.id, FencingGeneration: gen}, api.ResultAcquired)
 }
 
 func (s *Server) handleRenew(r *http.Request) reply {
-	if s.cfg.Strategy != api.Locking {
-		return ok(api.ResultResponse{Result: api.ResultRejected}, api.ResultRejected)
-	}
 	ttl, err := s.ttlFrom(r)
 	if err != nil {
 		return badRequest("bad body: %v", err)
+	}
+	if s.cfg.Strategy != api.Locking {
+		return ok(api.ResultResponse{Result: api.ResultRejected}, api.ResultRejected)
 	}
 	key, id := r.PathValue("key"), r.PathValue("leaseId")
 	s.mu.Lock()

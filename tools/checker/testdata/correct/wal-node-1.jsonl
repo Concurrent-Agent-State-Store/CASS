@@ -1,0 +1,3 @@
+{"key":"k0","value":"1","version":1,"requestId":"aaaa-t1-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k0","value":"2","version":2,"requestId":"bbbb-t1-a2-c","result":"committed","fencingGeneration":null}
+{"key":"k0","value":"3","version":3,"requestId":"aaaa-t2-a1-c","result":"committed","fencingGeneration":null}

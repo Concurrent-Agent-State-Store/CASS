@@ -35,3 +35,4 @@
 | e1-think30000ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
 | e1-think30000ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
 | e1-think30000ms-occ-s1 | occ | PASS | 7.246 | seed=1 repeat=1 |
+| e1-think30000ms-locking-s1 | locking | PASS | 100.0 | seed=1 repeat=1 |

@@ -28,6 +28,22 @@ tradeoffs, what the conclusions are, and what limits the analysis.
 The code used for the experiments must be in the repository referenced under
 "Code!".
 
+## Which experiment harness is the submission
+
+The repo contains two, from parallel work on issue #12. **The harness of
+record is `scripts/experiments/`**: `sweep.sh`, `run_experiment.sh`,
+`gen_configs.py`, and the expanded `e1.json` / `e2.json`. Every number in
+`docs/experiments.md` was produced by it, and `gen_configs.py` regenerates
+those configs byte-identically.
+
+`config/experiments/*.json` (declarative `base`/`vary`) and `tools/sweep/`
+are the parallel implementation. They define the **same grids** -- 6 think
+values x 3 strategies x 3 repeats for E1, 7 contention points for E2 -- so the
+experiment definitions agree; no results in this submission came from them.
+They are left in the tree rather than deleted, since removing a teammate's
+work is a team decision, but the graded Experiments component is sourced
+entirely from `scripts/experiments/`.
+
 ## Community Engagement has a dependency, not just a deadline
 
 The requirement is to post the Experiments report under the **`project`

@@ -1,0 +1,9 @@
+{"key":"k9","value":"1","version":1,"requestId":"dda51381-t3-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"2","version":2,"requestId":"dda51381-t9-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"1","version":1,"requestId":"dda51381-t17-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"3","version":3,"requestId":"dda51381-t18-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"4","version":4,"requestId":"dda51381-t24-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"4","version":5,"requestId":"dda51381-t27-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"2","version":2,"requestId":"dda51381-t41-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"5","version":6,"requestId":"dda51381-t42-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"5","version":7,"requestId":"dda51381-t45-a1-c","result":"committed","fencingGeneration":null}

@@ -1,0 +1,7 @@
+{"key":"k3","value":"1","version":1,"requestId":"21674828-t19-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"1","version":1,"requestId":"21674828-t22-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"2","version":2,"requestId":"21674828-t23-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"3","version":3,"requestId":"21674828-t27-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"2","version":2,"requestId":"21674828-t36-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"4","version":4,"requestId":"21674828-t43-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"3","version":3,"requestId":"21674828-t64-a1-c","result":"committed","fencingGeneration":null}

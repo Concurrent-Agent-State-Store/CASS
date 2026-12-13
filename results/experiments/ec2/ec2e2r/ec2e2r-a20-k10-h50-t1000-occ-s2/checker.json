@@ -1,0 +1,121 @@
+{
+  "strategy": "occ",
+  "files": 1,
+  "dumps": 3,
+  "events": 1975,
+  "keys": 10,
+  "pass": true,
+  "skipped": 1,
+  "checks": [
+    {
+      "id": "format",
+      "name": "input format",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "whole",
+      "name": "chain is whole",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "duplicates",
+      "name": "no duplicate application",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "serial",
+      "name": "serial order exists",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "lost",
+      "name": "no lost updates",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "plusOne",
+      "name": "each write is +1",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "fencing",
+      "name": "fencing never goes back",
+      "status": "SKIP",
+      "failures": 0,
+      "note": "strategy is not locking (10 key(s))"
+    },
+    {
+      "id": "truth",
+      "name": "agents saw the truth",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "final",
+      "name": "final state agrees",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "owner",
+      "name": "writes belong to their node",
+      "status": "PASS",
+      "failures": 0
+    }
+  ],
+  "counts": {
+    "committed": 69,
+    "conflicts": 405,
+    "rejected": 0,
+    "unknown": 0,
+    "unknownAnswered": 0,
+    "done": 69,
+    "abandoned": 0,
+    "wastedMs": 405000,
+    "waitMs": 290663,
+    "unavailableMs": 0
+  },
+  "notes": [
+    {
+      "id": "truncated",
+      "name": "truncated lines skipped",
+      "count": 0
+    },
+    {
+      "id": "unlogged",
+      "name": "unlogged commits",
+      "count": 0
+    },
+    {
+      "id": "noHistory",
+      "name": "writes with no history",
+      "count": 0
+    },
+    {
+      "id": "unknownCommitted",
+      "name": "unknown resolved as committed",
+      "count": 0
+    },
+    {
+      "id": "unknownNotCommitted",
+      "name": "unknown resolved as not committed",
+      "count": 0
+    },
+    {
+      "id": "noDump",
+      "name": "keys checked without a dump",
+      "count": 0
+    },
+    {
+      "id": "noGeneration",
+      "name": "locking writes with no fencing generation",
+      "count": 0
+    }
+  ]
+}

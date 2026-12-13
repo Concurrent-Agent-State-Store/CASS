@@ -1,0 +1,36 @@
+FAIL (1 check(s) skipped): strategy baseline, 1 history file(s), 3 WAL dump(s), 355 events, 10 key(s)
+
+PASS  input format
+PASS  chain is whole
+PASS  no duplicate application
+FAIL  serial order exists (46 failure(s))
+        key k0 v2: ab8d26bc-t13-a1-c read version 0, not 1
+        key k0 v4: ab8d26bc-t40-a1-c read version 2, not 3
+        key k0 v5: ab8d26bc-t41-a1-c read version 2, not 4
+        key k1 v2: ab8d26bc-t3-a1-c read version 0, not 1
+        key k1 v3: ab8d26bc-t19-a1-c read version 0, not 2
+        key k1 v5: ab8d26bc-t44-a1-c read version 3, not 4
+        key k1 v6: ab8d26bc-t47-a1-c read version 4, not 5
+        key k1 v7: ab8d26bc-t60-a1-c read version 4, not 6
+        key k1 v8: ab8d26bc-t63-a1-c read version 5, not 7
+        key k2 v2: ab8d26bc-t15-a1-c read version 0, not 1
+        ... and 36 more
+FAIL  no lost updates (10 failure(s))
+        key k0: final value 3 after 6 commits (3 lost)
+        key k1: final value 3 after 8 commits (5 lost)
+        key k2: final value 3 after 9 commits (6 lost)
+        key k3: final value 3 after 7 commits (4 lost)
+        key k4: final value 3 after 8 commits (5 lost)
+        key k5: final value 3 after 8 commits (5 lost)
+        key k6: final value 2 after 7 commits (5 lost)
+        key k7: final value 3 after 8 commits (5 lost)
+        key k8: final value 2 after 4 commits (2 lost)
+        key k9: final value 2 after 4 commits (2 lost)
+PASS  each write is +1
+SKIP  fencing never goes back: strategy is not locking (10 key(s))
+PASS  agents saw the truth
+PASS  final state agrees
+PASS  writes belong to their node
+
+committed 69, conflicts 0, rejected 0, unknown 0 (answered by a retry 0), done 69, abandoned 0
+wastedMs 0, waitMs 0, unavailableMs 0

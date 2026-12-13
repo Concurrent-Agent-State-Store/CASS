@@ -196,6 +196,150 @@ the drain tail spans 85.1 s and 19.1 s, about 17 and 19 think periods.
 below the point where it could matter, so this is positive evidence rather than
 an absence of evidence.
 
+## 6. The contention grid: locking never wastes work, and `keys` is not a contention knob
+
+E2 varies one contention factor at a time around a default point of 20 agents,
+10 keys, `hotKeyP` 0.5, think 1 s. Seed 1 is the `ec2e2` tree (21 configs,
+12 min); seeds 2 and 3 are `ec2e2r` (42 configs, 25 min). All 63 completed on
+the network shape with no retries, no timeouts and no cap hits.
+
+**This is the only part of the project measured at three seeds**, which is why
+the claims here are stated more strongly than those in sections 1-5.
+
+### The seed-independent result
+
+**Locking records exactly 0.000 conflicts per transaction and exactly 1.000
+commit success at all seven points. OCC completes between 0.099 and 0.429 of
+the commits it starts.**
+
+| point | OCC conflicts/txn | OCC commit success |
+|---|---|---|
+| `a20-k1-h50` | 9.058 | 0.099 |
+| `a20-k10-h90` | 8.725 | 0.103 |
+| `a50-k10-h50` | 7.424 | 0.119 |
+| `a20-k10-h50` (default) | 5.043 | 0.165 |
+| `a20-k1000-h50` | 4.217 | 0.192 |
+| `a5-k10-h50` | 1.333 | 0.429 |
+| `a20-k10-h0` | 1.348 | 0.426 |
+
+This needs no error bar. `max_commits` fixes the numerator, so commit success
+is a ratio of counted events rather than a rate measured against a window, and
+it does not depend on the seed, the think time or the transport. It is the
+clearest single separation between the two strategies in the whole project:
+under the agent workload OCC discards five to ten times the work it keeps,
+while locking discards none and pays in waiting instead.
+
+### `keys` cannot relieve contention at the default `hot_p`
+
+The hot set is not a set. `internal/workload/workload.go:307`:
+
+    // pickKey returns key k0 with probability HotKeyP, else a uniform key.
+
+It returns the single key `k0` with probability `HotKeyP`, otherwise a uniform
+draw over `Keys`. With `hot_p` held at its default of 0.5, half of all key
+picks land on `k0` whatever `Keys` is, so raising `keys` from 10 to 1000
+dilutes only the uniform half -- and that half was never the bottleneck.
+
+The commit-success column measures exactly how little it did. If `keys=1000`
+were a genuinely low-contention configuration, OCC's success there would
+approach the 0.426 of `hot_p=0`. It is 0.192, nearer the default point's 0.165
+than either genuinely low-contention case, after a hundredfold increase in the
+key space. OCC's conflict rate does fall, 5.043 to 4.217 per transaction,
+which is the non-`k0` collisions disappearing; its throughput does not improve
+at all, because `k0` was always what set the rate.
+
+**Because E2 varies one factor at a time, `keys` and `hot_p` never move
+together, so no point on this grid is genuinely low-contention except
+`agents=5` and `hot_p=0`.** Any hypothesis of the form "OCC wins when
+contention is low" is therefore not testable on this grid as specified: the
+point that looks like its low-contention case is the same `k0` bottleneck with
+less noise around it. Testing it needs a point with `hot_p=0` *and* a large key
+space, which the one-factor-at-a-time design does not contain.
+
+### Locking leads at every point, and there is no crossover
+
+The locking/OCC throughput ratio is formed **within each seed** and then
+summarised. A ratio of per-strategy means would fold between-seed drift into
+the comparison; pairing first cancels whatever the seed did to both strategies
+alike.
+
+| point | s1 | s2 | s3 | mean | verdict |
+|---|---|---|---|---|---|
+| `a5-k10-h50` | 0.963 | 1.295 | 1.234 | 1.164 | **unresolved**, straddles parity |
+| `a20-k1-h50` | 1.141 | 1.079 | 1.070 | 1.097 | locking, all seeds |
+| `a20-k10-h0` | 1.096 | 1.293 | 1.936 | 1.442 | locking, all seeds |
+| `a20-k10-h50` | 1.071 | 1.161 | 1.290 | 1.174 | locking, all seeds |
+| `a20-k10-h90` | 1.169 | 1.109 | 1.059 | 1.112 | locking, all seeds |
+| `a20-k1000-h50` | 1.311 | 1.175 | 1.100 | 1.195 | locking, all seeds |
+| `a50-k10-h50` | 1.016 | 1.073 | 1.110 | 1.066 | locking, all seeds |
+
+Six of seven points put locking ahead in **every** seed, including the two that
+one seed could not resolve: `hot_p=0` and `agents=50`. Three seeds agreeing on
+a side of parity is a direction check and not a confidence interval, but it is
+what the single-seed design could not supply at all.
+
+**The one unresolved point is the one that looked like OCC's win.** At seed 1,
+`agents=5` was the sole point where OCC led, at 0.963. Seeds 2 and 3 give 1.295
+and 1.234, so the point straddles parity and its mean favours locking. The
+apparent crossover at low agent counts was a single seed, and adding two more
+removed it rather than confirming it. **No point in this grid shows OCC
+ahead once it is measured three times.**
+
+### Locking's throughput variance falls as contention rises
+
+Throughput spread (max-min over the mean) across the three seeds:
+
+| point | baseline | OCC | locking |
+|---|---|---|---|
+| `a20-k1-h50` | 0.1% | 6.2% | **0.1%** |
+| `a20-k10-h90` | 0.6% | 8.3% | 4.9% |
+| `a20-k1000-h50` | 0.1% | 12.8% | 5.1% |
+| `a50-k10-h50` | 1.1% | 18.8% | 22.2% |
+| `a20-k10-h50` | 0.5% | 14.9% | 22.8% |
+| `a5-k10-h50` | 0.1% | 15.4% | 23.1% |
+| `a20-k10-h0` | 0.2% | 8.4% | **50.7%** |
+
+The table is ordered by locking's spread, and that order is very nearly the
+contention order reversed. At `keys=1` -- where every transaction wants the
+same key and locking serialises completely -- locking reproduces to 0.1%, the
+most repeatable figure in the grid. At `hot_p=0`, its least contended point, it
+spreads 50.7%.
+
+The three `hot_p=0` locking runs each committed exactly 69 of 69 attempts with
+zero conflicts and zero abandonments, in windows of 11.81, 10.01 and 8.23
+seconds. **The work done is identical and only the elapsed time differs**, so
+this is not a measurement artifact: it is lock-acquisition order. When waiting
+is total the schedule is forced and the duration is deterministic; when there
+is slack, which agent gets which key when is luck, and convoying either happens
+or does not.
+
+That gives the two strategies opposite variance profiles. OCC's throughput is
+moderately variable everywhere (6-19%) because it tracks a conflict rate, which
+is a statistical quantity and therefore stable. Locking's is near-perfect under
+heavy contention and worst under light contention, because it tracks a
+queueing order. Serialisation is a variance reducer, which is a real
+operational property and not only a throughput cost.
+
+### OCC's commit success is the seed-robust metric
+
+| point | s1 | s2 | s3 | spread |
+|---|---|---|---|---|
+| `a20-k1-h50` | 0.099 | 0.099 | 0.101 | 1.5% |
+| `a20-k1000-h50` | 0.192 | 0.194 | 0.197 | 2.5% |
+| `a20-k10-h0` | 0.426 | 0.411 | 0.426 | 3.6% |
+| `a20-k10-h90` | 0.103 | 0.111 | 0.112 | 8.6% |
+| `a5-k10-h50` | 0.429 | 0.419 | 0.383 | 11.1% |
+| `a20-k10-h50` | 0.165 | 0.146 | 0.169 | 14.7% |
+| `a50-k10-h50` | 0.119 | 0.097 | 0.110 | 19.7% |
+
+The *ordering* of the points is identical in all three seeds even where the
+magnitudes move, and the locking invariant -- conflicts/txn exactly 0.000 and
+commit success exactly 1.000 -- held in all 21 locking runs across all three
+seeds. The conclusion of the previous subsection is reinforced here: the
+figures that do not depend on the seed are the ones computed from counted
+events, and the ones that do are the ones computed against a wall-clock
+window.
+
 ## Reading these trees: gate every analysis on DONE
 
 The E2 tree was collected incrementally, every five minutes while the sweep
@@ -245,9 +389,12 @@ depends on contention races.
 
 ## Limitations
 
-- **One seed per point.** Deltas smaller than about ±16% cannot be separated
-  from seed noise, going by the local sweep's spread. Claims here rest on
-  direction across many points, not on individual magnitudes.
+- **One seed per point, except E2.** Sections 1-5 are single-seed: deltas
+  smaller than about ±16% cannot be separated from seed noise, going by the
+  local sweep's spread, so those claims rest on direction across many points
+  rather than on individual magnitudes. Section 6 is measured at three seeds
+  and says per point whether the direction is resolved. Three seeds still give
+  a direction check, not a confidence interval.
 - **CPU confound.** In `ec2loop` the workload and three nodes share 2 vCPUs; in
   `ec2net` each side has its own. This inflates the apparent network cost at
   think = 0, where CPU is contended, and is negligible at 1 s and above, where

@@ -1,0 +1,139 @@
+{
+  "strategy": "baseline",
+  "files": 1,
+  "dumps": 3,
+  "events": 280,
+  "keys": 10,
+  "pass": false,
+  "skipped": 1,
+  "checks": [
+    {
+      "id": "format",
+      "name": "input format",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "whole",
+      "name": "chain is whole",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "duplicates",
+      "name": "no duplicate application",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "serial",
+      "name": "serial order exists",
+      "status": "FAIL",
+      "failures": 25,
+      "examples": [
+        "key k0 v3: dda51381-t8-a1-c read version 1, not 2",
+        "key k0 v4: dda51381-t10-a1-c read version 1, not 3",
+        "key k0 v6: dda51381-t15-a1-c read version 4, not 5",
+        "key k0 v7: dda51381-t13-a1-c read version 4, not 6",
+        "key k0 v8: dda51381-t11-a1-c read version 4, not 7",
+        "key k0 v9: dda51381-t12-a1-c read version 4, not 8",
+        "key k0 v11: dda51381-t21-a1-c read version 9, not 10",
+        "key k0 v13: dda51381-t28-a1-c read version 11, not 12",
+        "key k0 v14: dda51381-t29-a1-c read version 11, not 13",
+        "key k0 v15: dda51381-t30-a1-c read version 11, not 14"
+      ]
+    },
+    {
+      "id": "lost",
+      "name": "no lost updates",
+      "status": "FAIL",
+      "failures": 4,
+      "examples": [
+        "key k0: final value 10 after 28 commits (18 lost)",
+        "key k1: final value 1 after 2 commits (1 lost)",
+        "key k8: final value 3 after 4 commits (1 lost)",
+        "key k9: final value 5 after 7 commits (2 lost)"
+      ]
+    },
+    {
+      "id": "plusOne",
+      "name": "each write is +1",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "fencing",
+      "name": "fencing never goes back",
+      "status": "SKIP",
+      "failures": 0,
+      "note": "strategy is not locking (10 key(s))"
+    },
+    {
+      "id": "truth",
+      "name": "agents saw the truth",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "final",
+      "name": "final state agrees",
+      "status": "PASS",
+      "failures": 0
+    },
+    {
+      "id": "owner",
+      "name": "writes belong to their node",
+      "status": "PASS",
+      "failures": 0
+    }
+  ],
+  "counts": {
+    "committed": 54,
+    "conflicts": 0,
+    "rejected": 0,
+    "unknown": 0,
+    "unknownAnswered": 0,
+    "done": 54,
+    "abandoned": 0,
+    "wastedMs": 0,
+    "waitMs": 0,
+    "unavailableMs": 0
+  },
+  "notes": [
+    {
+      "id": "truncated",
+      "name": "truncated lines skipped",
+      "count": 0
+    },
+    {
+      "id": "unlogged",
+      "name": "unlogged commits",
+      "count": 0
+    },
+    {
+      "id": "noHistory",
+      "name": "writes with no history",
+      "count": 0
+    },
+    {
+      "id": "unknownCommitted",
+      "name": "unknown resolved as committed",
+      "count": 0
+    },
+    {
+      "id": "unknownNotCommitted",
+      "name": "unknown resolved as not committed",
+      "count": 0
+    },
+    {
+      "id": "noDump",
+      "name": "keys checked without a dump",
+      "count": 0
+    },
+    {
+      "id": "noGeneration",
+      "name": "locking writes with no fencing generation",
+      "count": 0
+    }
+  ]
+}

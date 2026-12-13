@@ -1,0 +1,15 @@
+PASS: strategy locking, 1 history file(s), 3 WAL dump(s), 44385 events, 1 key(s)
+
+PASS  input format
+PASS  chain is whole
+PASS  no duplicate application
+PASS  serial order exists
+PASS  no lost updates
+PASS  each write is +1
+PASS  fencing never goes back
+PASS  agents saw the truth
+PASS  final state agrees
+PASS  writes belong to their node
+
+committed 69, conflicts 0, rejected 0, unknown 0 (answered by a retry 0), done 69, abandoned 0
+wastedMs 0, waitMs 1112469, unavailableMs 0

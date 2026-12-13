@@ -1,0 +1,3 @@
+{"key":"k3","value":"1","version":1,"requestId":"858dcb03-t28-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"1","version":1,"requestId":"858dcb03-t51-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"2","version":2,"requestId":"858dcb03-t60-a1-c","result":"committed","fencingGeneration":null}

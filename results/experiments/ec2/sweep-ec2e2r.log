@@ -1,0 +1,255 @@
+[1/42] running: ec2e2r-a5-k10-h50-t1000-baseline-s2 (cap 480s)
+[22:03:20] ec2e2r-a5-k10-h50-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-baseline-s2
+node-1 up (pid 45388)
+node-2 up (pid 45422)
+node-3 up (pid 45456)
+[22:03:34] ec2e2r-a5-k10-h50-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[2/42] running: ec2e2r-a5-k10-h50-t1000-baseline-s3 (cap 480s)
+[22:03:35] ec2e2r-a5-k10-h50-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-baseline-s3
+node-1 up (pid 45737)
+node-2 up (pid 45771)
+node-3 up (pid 45805)
+[22:03:49] ec2e2r-a5-k10-h50-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[3/42] running: ec2e2r-a5-k10-h50-t1000-occ-s2 (cap 480s)
+[22:03:50] ec2e2r-a5-k10-h50-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-occ-s2
+node-1 up (pid 46086)
+node-2 up (pid 46120)
+node-3 up (pid 46154)
+[22:04:27] ec2e2r-a5-k10-h50-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[4/42] running: ec2e2r-a5-k10-h50-t1000-occ-s3 (cap 480s)
+[22:04:28] ec2e2r-a5-k10-h50-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-occ-s3
+node-1 up (pid 46493)
+node-2 up (pid 46527)
+node-3 up (pid 46561)
+[22:05:11] ec2e2r-a5-k10-h50-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[5/42] running: ec2e2r-a5-k10-h50-t1000-locking-s2 (cap 480s)
+[22:05:12] ec2e2r-a5-k10-h50-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-locking-s2
+node-1 up (pid 46844)
+node-2 up (pid 46878)
+node-3 up (pid 46912)
+[22:05:42] ec2e2r-a5-k10-h50-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[6/42] running: ec2e2r-a5-k10-h50-t1000-locking-s3 (cap 480s)
+[22:05:43] ec2e2r-a5-k10-h50-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a5-k10-h50-t1000-locking-s3
+node-1 up (pid 47252)
+node-2 up (pid 47286)
+node-3 up (pid 47320)
+[22:06:19] ec2e2r-a5-k10-h50-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[7/42] running: ec2e2r-a20-k1-h50-t1000-baseline-s2 (cap 480s)
+[22:06:20] ec2e2r-a20-k1-h50-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-baseline-s2
+node-1 up (pid 47603)
+node-2 up (pid 47637)
+node-3 up (pid 47671)
+[22:06:27] ec2e2r-a20-k1-h50-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[8/42] running: ec2e2r-a20-k1-h50-t1000-baseline-s3 (cap 480s)
+[22:06:28] ec2e2r-a20-k1-h50-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-baseline-s3
+node-1 up (pid 47951)
+node-2 up (pid 47985)
+node-3 up (pid 48019)
+[22:06:35] ec2e2r-a20-k1-h50-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[9/42] running: ec2e2r-a20-k1-h50-t1000-occ-s2 (cap 480s)
+[22:06:36] ec2e2r-a20-k1-h50-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-occ-s2
+node-1 up (pid 48299)
+node-2 up (pid 48333)
+node-3 up (pid 48367)
+[22:07:53] ec2e2r-a20-k1-h50-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[10/42] running: ec2e2r-a20-k1-h50-t1000-occ-s3 (cap 480s)
+[22:07:54] ec2e2r-a20-k1-h50-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-occ-s3
+node-1 up (pid 48705)
+node-2 up (pid 48739)
+node-3 up (pid 48773)
+[22:09:10] ec2e2r-a20-k1-h50-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[11/42] running: ec2e2r-a20-k1-h50-t1000-locking-s2 (cap 480s)
+[22:09:11] ec2e2r-a20-k1-h50-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-locking-s2
+node-1 up (pid 49115)
+node-2 up (pid 49149)
+node-3 up (pid 49183)
+[22:10:25] ec2e2r-a20-k1-h50-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[12/42] running: ec2e2r-a20-k1-h50-t1000-locking-s3 (cap 480s)
+[22:10:25] ec2e2r-a20-k1-h50-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1-h50-t1000-locking-s3
+node-1 up (pid 49522)
+node-2 up (pid 49556)
+node-3 up (pid 49590)
+[22:11:39] ec2e2r-a20-k1-h50-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[13/42] running: ec2e2r-a20-k10-h0-t1000-baseline-s2 (cap 480s)
+[22:11:40] ec2e2r-a20-k10-h0-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-baseline-s2
+node-1 up (pid 49930)
+node-2 up (pid 49964)
+node-3 up (pid 49998)
+[22:11:47] ec2e2r-a20-k10-h0-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[14/42] running: ec2e2r-a20-k10-h0-t1000-baseline-s3 (cap 480s)
+[22:11:48] ec2e2r-a20-k10-h0-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-baseline-s3
+node-1 up (pid 50280)
+node-2 up (pid 50314)
+node-3 up (pid 50348)
+[22:11:55] ec2e2r-a20-k10-h0-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[15/42] running: ec2e2r-a20-k10-h0-t1000-occ-s2 (cap 480s)
+[22:11:57] ec2e2r-a20-k10-h0-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-occ-s2
+node-1 up (pid 50629)
+node-2 up (pid 50663)
+node-3 up (pid 50697)
+[22:12:14] ec2e2r-a20-k10-h0-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[16/42] running: ec2e2r-a20-k10-h0-t1000-occ-s3 (cap 480s)
+[22:12:15] ec2e2r-a20-k10-h0-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-occ-s3
+node-1 up (pid 50978)
+node-2 up (pid 51012)
+node-3 up (pid 51046)
+[22:12:33] ec2e2r-a20-k10-h0-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[17/42] running: ec2e2r-a20-k10-h0-t1000-locking-s2 (cap 480s)
+[22:12:34] ec2e2r-a20-k10-h0-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-locking-s2
+node-1 up (pid 51327)
+node-2 up (pid 51361)
+node-3 up (pid 51395)
+[22:12:48] ec2e2r-a20-k10-h0-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[18/42] running: ec2e2r-a20-k10-h0-t1000-locking-s3 (cap 480s)
+[22:12:49] ec2e2r-a20-k10-h0-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h0-t1000-locking-s3
+node-1 up (pid 51736)
+node-2 up (pid 51770)
+node-3 up (pid 51804)
+[22:13:01] ec2e2r-a20-k10-h0-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[19/42] running: ec2e2r-a20-k10-h50-t1000-baseline-s2 (cap 480s)
+[22:13:02] ec2e2r-a20-k10-h50-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-baseline-s2
+node-1 up (pid 52086)
+node-2 up (pid 52120)
+node-3 up (pid 52154)
+[22:13:08] ec2e2r-a20-k10-h50-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[20/42] running: ec2e2r-a20-k10-h50-t1000-baseline-s3 (cap 480s)
+[22:13:10] ec2e2r-a20-k10-h50-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-baseline-s3
+node-1 up (pid 52435)
+node-2 up (pid 52469)
+node-3 up (pid 52503)
+[22:13:17] ec2e2r-a20-k10-h50-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[21/42] running: ec2e2r-a20-k10-h50-t1000-occ-s2 (cap 480s)
+[22:13:18] ec2e2r-a20-k10-h50-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-occ-s2
+node-1 up (pid 52784)
+node-2 up (pid 52818)
+node-3 up (pid 52852)
+[22:14:12] ec2e2r-a20-k10-h50-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[22/42] running: ec2e2r-a20-k10-h50-t1000-occ-s3 (cap 480s)
+[22:14:13] ec2e2r-a20-k10-h50-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-occ-s3
+node-1 up (pid 53191)
+node-2 up (pid 53225)
+node-3 up (pid 53259)
+[22:15:02] ec2e2r-a20-k10-h50-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[23/42] running: ec2e2r-a20-k10-h50-t1000-locking-s2 (cap 480s)
+[22:15:03] ec2e2r-a20-k10-h50-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-locking-s2
+node-1 up (pid 53540)
+node-2 up (pid 53574)
+node-3 up (pid 53608)
+[22:15:55] ec2e2r-a20-k10-h50-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[24/42] running: ec2e2r-a20-k10-h50-t1000-locking-s3 (cap 480s)
+[22:15:56] ec2e2r-a20-k10-h50-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h50-t1000-locking-s3
+node-1 up (pid 53945)
+node-2 up (pid 53979)
+node-3 up (pid 54013)
+[22:16:37] ec2e2r-a20-k10-h50-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[25/42] running: ec2e2r-a20-k10-h90-t1000-baseline-s2 (cap 480s)
+[22:16:38] ec2e2r-a20-k10-h90-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-baseline-s2
+node-1 up (pid 54356)
+node-2 up (pid 54391)
+node-3 up (pid 54425)
+[22:16:45] ec2e2r-a20-k10-h90-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[26/42] running: ec2e2r-a20-k10-h90-t1000-baseline-s3 (cap 480s)
+[22:16:46] ec2e2r-a20-k10-h90-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-baseline-s3
+node-1 up (pid 54706)
+node-2 up (pid 54740)
+node-3 up (pid 54774)
+[22:16:53] ec2e2r-a20-k10-h90-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[27/42] running: ec2e2r-a20-k10-h90-t1000-occ-s2 (cap 480s)
+[22:16:54] ec2e2r-a20-k10-h90-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-occ-s2
+node-1 up (pid 55054)
+node-2 up (pid 55088)
+node-3 up (pid 55122)
+[22:18:04] ec2e2r-a20-k10-h90-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[28/42] running: ec2e2r-a20-k10-h90-t1000-occ-s3 (cap 480s)
+[22:18:05] ec2e2r-a20-k10-h90-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-occ-s3
+node-1 up (pid 55460)
+node-2 up (pid 55494)
+node-3 up (pid 55528)
+[22:19:15] ec2e2r-a20-k10-h90-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[29/42] running: ec2e2r-a20-k10-h90-t1000-locking-s2 (cap 480s)
+[22:19:16] ec2e2r-a20-k10-h90-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-locking-s2
+node-1 up (pid 55865)
+node-2 up (pid 55899)
+node-3 up (pid 55933)
+[22:20:25] ec2e2r-a20-k10-h90-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[30/42] running: ec2e2r-a20-k10-h90-t1000-locking-s3 (cap 480s)
+[22:20:25] ec2e2r-a20-k10-h90-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k10-h90-t1000-locking-s3
+node-1 up (pid 56273)
+node-2 up (pid 56307)
+node-3 up (pid 56341)
+[22:21:31] ec2e2r-a20-k10-h90-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[31/42] running: ec2e2r-a20-k1000-h50-t1000-baseline-s2 (cap 480s)
+[22:21:32] ec2e2r-a20-k1000-h50-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-baseline-s2
+node-1 up (pid 56678)
+node-2 up (pid 56712)
+node-3 up (pid 56746)
+[22:21:40] ec2e2r-a20-k1000-h50-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[32/42] running: ec2e2r-a20-k1000-h50-t1000-baseline-s3 (cap 480s)
+[22:21:40] ec2e2r-a20-k1000-h50-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-baseline-s3
+node-1 up (pid 57034)
+node-2 up (pid 57068)
+node-3 up (pid 57102)
+[22:21:48] ec2e2r-a20-k1000-h50-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[33/42] running: ec2e2r-a20-k1000-h50-t1000-occ-s2 (cap 480s)
+[22:21:48] ec2e2r-a20-k1000-h50-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-occ-s2
+node-1 up (pid 57384)
+node-2 up (pid 57418)
+node-3 up (pid 57452)
+[22:22:35] ec2e2r-a20-k1000-h50-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[34/42] running: ec2e2r-a20-k1000-h50-t1000-occ-s3 (cap 480s)
+[22:22:35] ec2e2r-a20-k1000-h50-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-occ-s3
+node-1 up (pid 57791)
+node-2 up (pid 57825)
+node-3 up (pid 57859)
+[22:23:18] ec2e2r-a20-k1000-h50-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[35/42] running: ec2e2r-a20-k1000-h50-t1000-locking-s2 (cap 480s)
+[22:23:18] ec2e2r-a20-k1000-h50-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-locking-s2
+node-1 up (pid 58140)
+node-2 up (pid 58174)
+node-3 up (pid 58208)
+[22:24:00] ec2e2r-a20-k1000-h50-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[36/42] running: ec2e2r-a20-k1000-h50-t1000-locking-s3 (cap 480s)
+[22:24:01] ec2e2r-a20-k1000-h50-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a20-k1000-h50-t1000-locking-s3
+node-1 up (pid 58547)
+node-2 up (pid 58581)
+node-3 up (pid 58615)
+[22:24:40] ec2e2r-a20-k1000-h50-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[37/42] running: ec2e2r-a50-k10-h50-t1000-baseline-s2 (cap 480s)
+[22:24:42] ec2e2r-a50-k10-h50-t1000-baseline-s2: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-baseline-s2
+node-1 up (pid 58898)
+node-2 up (pid 58932)
+node-3 up (pid 58966)
+[22:24:47] ec2e2r-a50-k10-h50-t1000-baseline-s2: DONE (checker FAIL, abandoned 0.0%) seed=2 repeat=2
+[38/42] running: ec2e2r-a50-k10-h50-t1000-baseline-s3 (cap 480s)
+[22:24:48] ec2e2r-a50-k10-h50-t1000-baseline-s3: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-baseline-s3
+node-1 up (pid 59248)
+node-2 up (pid 59282)
+node-3 up (pid 59317)
+[22:24:53] ec2e2r-a50-k10-h50-t1000-baseline-s3: DONE (checker FAIL, abandoned 0.0%) seed=3 repeat=3
+[39/42] running: ec2e2r-a50-k10-h50-t1000-occ-s2 (cap 480s)
+[22:24:54] ec2e2r-a50-k10-h50-t1000-occ-s2: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-occ-s2
+node-1 up (pid 59601)
+node-2 up (pid 59635)
+node-3 up (pid 59669)
+[22:26:01] ec2e2r-a50-k10-h50-t1000-occ-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[40/42] running: ec2e2r-a50-k10-h50-t1000-occ-s3 (cap 480s)
+[22:26:03] ec2e2r-a50-k10-h50-t1000-occ-s3: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-occ-s3
+node-1 up (pid 60009)
+node-2 up (pid 60043)
+node-3 up (pid 60077)
+[22:27:05] ec2e2r-a50-k10-h50-t1000-occ-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+[41/42] running: ec2e2r-a50-k10-h50-t1000-locking-s2 (cap 480s)
+[22:27:06] ec2e2r-a50-k10-h50-t1000-locking-s2: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-locking-s2
+node-1 up (pid 60418)
+node-2 up (pid 60452)
+node-3 up (pid 60486)
+[22:28:12] ec2e2r-a50-k10-h50-t1000-locking-s2: DONE (checker PASS, abandoned 0.0%) seed=2 repeat=2
+[42/42] running: ec2e2r-a50-k10-h50-t1000-locking-s3 (cap 480s)
+[22:28:13] ec2e2r-a50-k10-h50-t1000-locking-s3: results in results/experiments/ec2e2r/ec2e2r-a50-k10-h50-t1000-locking-s3
+node-1 up (pid 60826)
+node-2 up (pid 60860)
+node-3 up (pid 60894)
+[22:29:10] ec2e2r-a50-k10-h50-t1000-locking-s3: DONE (checker PASS, abandoned 0.0%) seed=3 repeat=3
+sweep complete: 42 total, 42 done, 0 skipped, 0 failed, 0 timed out
+wall clock: 25min
+SWEEP_EXIT=0 at 2026-12-13T22:29:11Z

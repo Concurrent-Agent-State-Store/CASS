@@ -56,6 +56,13 @@ LIB_DIR=$(cd "$(dirname "$0")" && pwd)
 TXN_TIMEOUT_MS=$((TXN_TIMEOUT_MS * RETRY_MULT))
 DRAIN_MS=$((DRAIN_MS * RETRY_MULT))
 DURATION_MS=$((DURATION_MS * DURATION_MULT))
+# A reduced-scale real run: fewer commits per config than the config asks for,
+# but a real duration and drain. Lets a sweep trade statistical precision for
+# wall clock without editing the config files, so the configs stay the
+# canonical spec of the experiment.
+if [[ -n "${COMMITS_OVERRIDE:-}" ]]; then
+  MAX_COMMITS=$COMMITS_OVERRIDE
+fi
 if [[ "$DRY_OVERRIDE" == "1" ]]; then
   MAX_COMMITS=20
   DURATION_MS=60000

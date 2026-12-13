@@ -37,6 +37,14 @@ E2_HOT_P = [0.0, 0.5, 0.9]
 # transaction needs -- and keeps turnaround workable.
 TXN_TIMEOUT_CAP_MS = 1_000_000
 
+# Commits counted per run. The plan said 200; every run in this project was
+# collected at 50, because at think=30s a 200-commit run cannot finish inside
+# any workable budget. The configs declared 200 while COMMITS_OVERRIDE=50 was
+# passed on the command line, so the committed configs did not reproduce the
+# collected data -- re-running from them gave 4x the commits. The decision was
+# 50, so the configs now say 50 and need no override.
+MAX_COMMITS = 50
+
 
 def tx_timeout_ms(think_ms, agents):
     """`max(60s, 5 * think * agents)`, capped at TXN_TIMEOUT_CAP_MS."""
@@ -65,7 +73,7 @@ def mk_config(experiment, config_id, strategy, agents, keys, hot_p, think_ms,
         think_ms=think_ms,
         think_file=think_file,
         lease_ttl_ms=LEASE_TTL_MS,
-        max_commits=200,
+        max_commits=MAX_COMMITS,
         duration_ms=15 * 60 * 1000,
         txn_timeout_ms=tt,
         drain_ms=tt,

@@ -25,6 +25,16 @@ does not threaten any conclusion drawn here. It is recorded because the
 committed results directory must not be read as the full-scale run;
 `results/experiments/e1/PROVENANCE.md` carries the same note beside the data.
 
+The 50 was originally passed as a `COMMITS_OVERRIDE` environment variable
+while the config files still declared 200, so **the committed configs did not
+reproduce the collected data** -- re-running `sweep.sh` from them gave four
+times the commits of every figure in this report. The per-run `run-*.json`
+recorded the real value, so provenance survived per run, but the config file
+contradicted it. The generator now sets `MAX_COMMITS = 50` and the configs
+declare it, so no override is needed and the committed configs reproduce the
+data. Found by auditing the configs against the runs rather than by anything
+failing.
+
 ### 7.2 The lease ceiling at think=30s
 
 `run_experiment.sh:80-81` sets max lifetime to 4 x TTL, and `e1.json` sets

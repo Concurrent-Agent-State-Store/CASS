@@ -278,7 +278,46 @@ keys and hot_p never move together, and **keys=1000 is not a low-contention
 configuration**. So the crossover is withdrawn: agents=5 is a 2.0% margin at
 one seed, inside the seed band, with 5 agents barely contending for 2 vCPUs.
 
-**Most throughput margins are inside the noise, including ones above.** E2's
+**Resolved at three seeds: no point shows OCC ahead.** The grid was re-run at
+seeds 2 and 3. Pairing locking against OCC *within* each seed, so between-seed
+drift cannot leak into the ratio:
+
+| point | s1 | s2 | s3 | mean |
+|---|---|---|---|---|
+| agents=5 | **0.98** | 1.28 | 1.23 | 1.16 |
+| agents=20, keys=1 | 1.13 | 1.07 | 1.06 | 1.09 |
+| agents=20, hot_p=0 | 1.11 | 1.32 | 1.77 | 1.40 |
+| agents=20, hot_p=0.5 | 1.10 | 1.06 | 1.25 | 1.14 |
+| agents=20, hot_p=0.9 | 1.16 | 1.06 | 1.06 | 1.09 |
+| agents=20, keys=1000 | 1.26 | 1.16 | 1.08 | 1.17 |
+| agents=50 | 1.05 | 1.06 | 1.13 | 1.08 |
+
+Six of seven points favour locking in **all three** seeds. The agents=5 point
+is worse than unresolved: it is **sign-unstable** -- 0.98 against 1.28 and
+1.23 -- and its mean favours locking. The crossover was withdrawn above because
+a 2.0% margin sat inside the seed band; this is stronger. The margin is not
+small, it changes sign, and **no configuration shows OCC ahead once measured
+three times.** Caveat: three seeds agreeing on a side of parity is a direction
+check, not a confidence interval.
+
+**Locking's variance runs inverse to contention**, which was not predicted.
+Spread (max-min over mean): keys=1 **0.1%**, hot_p=0.9 4.9%, keys=1000 5.1%,
+agents=50 22.2%, default 22.8%, agents=5 23.1%, hot_p=0 **50.7%**. The three
+hot_p=0 locking runs each committed 69 of 69 with zero conflicts and zero
+abandonments, in windows of 11.81, 10.01 and 8.23s -- identical work,
+different elapsed time, so this is lock-acquisition order rather than
+measurement error. When waiting is total the schedule is forced and duration is
+near-deterministic; with slack, convoying either happens or does not. OCC sits
+at 6-19% everywhere because it tracks a conflict *rate*, which is statistical
+and therefore stable. **Serialisation is a variance reducer, not only a
+throughput cost** -- arguably worth more to a system designer than the ratio.
+
+The pattern across every figure here: **the seed-robust numbers are those
+counted from events; the fragile ones are those divided by a wall-clock
+window.**
+
+**Most single-seed throughput margins are inside the noise, including ones
+above.** E2's
 default point repeats an earlier run an hour apart on the same instances,
 measuring run-to-run variation directly: baseline +0.10%, locking -2.61%,
 **OCC +10.05%**. At one seed only keys=1000 and hot_p=0.9 clear OCC's own

@@ -112,7 +112,10 @@ print(int((c["duration_ms"]+c["drain_ms"])/1000)+600)
 ' "$CONFIG_FILE" "$1"
 }
 
-free_gb() { df -g . | tail -1 | awk '{print $4}'; }
+# df -g is a BSD spelling; GNU df (the instances) rejects it and the empty
+# result reads as 0 free GB, which trips the disk guard on every config.
+# -P -k is POSIX and gives the same number on macOS and Linux.
+free_gb() { df -P -k . | tail -1 | awk '{print int($4/1048576)}'; }
 
 if [[ ! -f "$CONFIG_FILE" ]]; then
   echo "no such config file: $CONFIG_FILE" >&2

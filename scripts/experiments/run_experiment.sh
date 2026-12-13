@@ -83,6 +83,14 @@ export METRICS_PORT
 
 source "$LIB_DIR/lib.sh"
 
+# Opt-in cluster override. deploy/ec2/lib_ec2.sh sets it to drive three
+# storage nodes on a separate instance; unset, nothing changes and the
+# cluster is local as before.
+if [[ -n "${CASS_CLUSTER_LIB:-}" ]]; then
+  [[ -f "$CASS_CLUSTER_LIB" ]] || { echo "CASS_CLUSTER_LIB not found: $CASS_CLUSTER_LIB" >&2; exit 2; }
+  source "$CASS_CLUSTER_LIB"
+fi
+
 # Skip if DONE already exists.
 if [[ -f "results/experiments/$EXPERIMENT/$CONFIG_ID/DONE" ]]; then
   echo "already DONE: $CONFIG_ID" >&2

@@ -48,6 +48,19 @@ type runCfg struct {
 	Seed         uint64 `json:"seed"`
 	Run          string `json:"runId"`
 	InstanceType string `json:"instanceType"`
+	Hostname     string `json:"hostname"`
+}
+
+// provenance names the machine a run came from, for the mixed-hardware check
+// below. instanceType is empty off EC2, so hostname is the fallback.
+func (c runCfg) provenance() string {
+	if c.InstanceType != "" {
+		return c.InstanceType
+	}
+	if c.Hostname != "" {
+		return c.Hostname
+	}
+	return "unknown"
 }
 
 func (c runCfg) ThinkMs() int    { return int(c.ThinkNs / 1_000_000) }
@@ -129,6 +142,32 @@ func run(resultsDir, outDir string) error {
 		a.cfgs = append(a.cfgs, cfg)
 		a.throughputs = append(a.throughputs, tput)
 		a.totals = append(a.totals, totals)
+	}
+
+	// A bucket keyed only on workload parameters will silently merge runs from
+	// different machines, and throughput is directly hardware-sensitive. That
+	// is not hypothetical: the EC2 and laptop legs of this project share
+	// parameter values, so pointing the tool at a combined tree would average
+	// across hardware with nothing in the output saying so. Warn rather than
+	// refuse, because a mixed bucket is legitimate for hardware-independent
+	// metrics such as wasted-time-per-commit, where the numerator is a fixed
+	// think interval.
+	for k, a := range buckets {
+		seen := map[string]int{}
+		for _, c := range a.cfgs {
+			seen[c.provenance()]++
+		}
+		if len(seen) > 1 {
+			parts := make([]string, 0, len(seen))
+			for host, n := range seen {
+				parts = append(parts, fmt.Sprintf("%s x%d", host, n))
+			}
+			sort.Strings(parts)
+			fmt.Fprintf(os.Stderr,
+				"WARNING: bucket %s/agents=%d/keys=%d/hotP=%g/think=%dms mixes %d machines (%s); "+
+					"throughput is not comparable across hardware\n",
+				k.strategy, k.agents, k.keys, k.hotP, k.thinkMs, len(seen), strings.Join(parts, ", "))
+		}
 	}
 
 	if err := writeCSV(filepath.Join(outDir, "aggregates.csv"), buckets); err != nil {

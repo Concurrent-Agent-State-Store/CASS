@@ -63,3 +63,36 @@ node-3 up (pid 40724)
 node-1 up (pid 41005)
 node-2 up (pid 41039)
 node-3 up (pid 41073)
+[21:52:50] ec2e2-a20-k10-h50-t1000-occ-s1: DONE (checker PASS, abandoned 0.0%) seed=1 repeat=1
+[12/21] running: ec2e2-a20-k10-h50-t1000-locking-s1 (cap 480s)
+[21:52:51] ec2e2-a20-k10-h50-t1000-locking-s1: results in results/experiments/ec2e2/ec2e2-a20-k10-h50-t1000-locking-s1
+node-1 up (pid 41411)
+node-2 up (pid 41445)
+node-3 up (pid 41479)
+[21:53:35] ec2e2-a20-k10-h50-t1000-locking-s1: DONE (checker PASS, abandoned 0.0%) seed=1 repeat=1
+[13/21] running: ec2e2-a20-k10-h90-t1000-baseline-s1 (cap 480s)
+[21:53:36] ec2e2-a20-k10-h90-t1000-baseline-s1: results in results/experiments/ec2e2/ec2e2-a20-k10-h90-t1000-baseline-s1
+node-1 up (pid 41817)
+node-2 up (pid 41851)
+node-3 up (pid 41885)
+[21:53:43] ec2e2-a20-k10-h90-t1000-baseline-s1: DONE (checker FAIL, abandoned 0.0%) seed=1 repeat=1
+[14/21] running: ec2e2-a20-k10-h90-t1000-occ-s1 (cap 480s)
+[21:53:44] ec2e2-a20-k10-h90-t1000-occ-s1: results in results/experiments/ec2e2/ec2e2-a20-k10-h90-t1000-occ-s1
+node-1 up (pid 42166)
+node-2 up (pid 42200)
+node-3 up (pid 42234)
+[21:54:59] ec2e2-a20-k10-h90-t1000-occ-s1: DONE (checker PASS, abandoned 0.0%) seed=1 repeat=1
+[15/21] running: ec2e2-a20-k10-h90-t1000-locking-s1 (cap 480s)
+[21:55:00] ec2e2-a20-k10-h90-t1000-locking-s1: results in results/experiments/ec2e2/ec2e2-a20-k10-h90-t1000-locking-s1
+node-1 up (pid 42574)
+node-2 up (pid 42608)
+node-3 up (pid 42642)
+[21:56:08] ec2e2-a20-k10-h90-t1000-locking-s1: DONE (checker PASS, abandoned 0.0%) seed=1 repeat=1
+[16/21] running: ec2e2-a20-k1000-h50-t1000-baseline-s1 (cap 480s)
+[21:56:08] ec2e2-a20-k1000-h50-t1000-baseline-s1: results in results/experiments/ec2e2/ec2e2-a20-k1000-h50-t1000-baseline-s1
+node-1 up (pid 42982)
+node-2 up (pid 43016)
+node-3 up (pid 43050)
+[21:56:16] ec2e2-a20-k1000-h50-t1000-baseline-s1: DONE (checker FAIL, abandoned 0.0%) seed=1 repeat=1
+[17/21] running: ec2e2-a20-k1000-h50-t1000-occ-s1 (cap 480s)
+[21:56:16] ec2e2-a20-k1000-h50-t1000-occ-s1: results in results/experiments/ec2e2/ec2e2-a20-k1000-h50-t1000-occ-s1

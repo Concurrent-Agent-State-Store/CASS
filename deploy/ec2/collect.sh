@@ -59,18 +59,53 @@ elif [[ "${LOCAL_DONE:-0}" -lt "${REMOTE_DONE:-0}" ]]; then
   echo "  Do NOT terminate the instance; run collect.sh again." >&2
   fail=1
 fi
-# Empty or unparseable run files mean the copy arrived but is useless.
+# Validate only DONE runs. An incremental collect copies directories while the
+# workload is still writing them, so a run without DONE is expected to be
+# partial: it is reported as in-flight, not treated as corrupt.
+#
+# The danger is the other way round -- a truncated history does not announce
+# itself, it just yields a smaller, entirely plausible number. So every DONE
+# run is checked for a final_state event and a parseable LAST line, which is
+# where a copy-during-write truncates.
+IN_FLIGHT=0
+while IFS= read -r d; do
+  [[ -d "$d" ]] || continue
+  base=$(basename "$d")
+  case "$base" in *-invalid-*|*-superseded-*) continue ;; esac
+  if [[ ! -f "$d/DONE" ]]; then
+    IN_FLIGHT=$((IN_FLIGHT + 1))
+    echo "  in flight, not yet complete (expected during an incremental collect): $base"
+  fi
+done < <(find "$DEST" -mindepth 2 -maxdepth 2 -type d 2>/dev/null)
+
 BAD=0
 while IFS= read -r f; do
+  [[ -f "$(dirname "$f")/DONE" ]] || continue   # partials are reported above
   [[ -s "$f" ]] || { echo "  empty: $f" >&2; BAD=$((BAD + 1)); continue; }
   python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$f" 2>/dev/null ||
     { echo "  does not parse: $f" >&2; BAD=$((BAD + 1)); }
 done < <(find "$DEST" -name 'run-*.json' 2>/dev/null)
-EMPTY_HIST=$(find "$DEST" -name 'history-*.jsonl' -empty 2>/dev/null | tee /dev/stderr | wc -l | tr -d '[:space:]')
-if [[ $BAD -gt 0 || "${EMPTY_HIST:-0}" -gt 0 ]]; then
-  echo "COLLECT SUSPECT: $BAD bad run-*.json, $EMPTY_HIST empty history files" >&2
+
+while IFS= read -r h; do
+  [[ -f "$(dirname "$h")/DONE" ]] || continue
+  if [[ ! -s "$h" ]]; then
+    echo "  empty history: $h" >&2
+    BAD=$((BAD + 1))
+    continue
+  fi
+  # A truncated final line is the signature of a copy taken mid-write.
+  tail -n 1 "$h" | python3 -I -c 'import json,sys; json.loads(sys.stdin.read())' 2>/dev/null ||
+    { echo "  truncated (last line does not parse): $h" >&2; BAD=$((BAD + 1)); }
+  grep -q '"event":"final_state"' "$h" ||
+    { echo "  no final_state event, so the run did not finish cleanly: $h" >&2; BAD=$((BAD + 1)); }
+done < <(find "$DEST" -name 'history-*.jsonl' 2>/dev/null)
+
+if [[ $BAD -gt 0 ]]; then
+  echo "COLLECT SUSPECT: $BAD problem(s) in runs marked DONE" >&2
   fail=1
 fi
+[[ $IN_FLIGHT -gt 0 ]] &&
+  say "$IN_FLIGHT run(s) still in flight; rerun collect.sh after the sweep ends"
 
 if [[ $fail -eq 0 ]]; then
   say "collect OK: $LOCAL_DONE runs, $(du -sh "$DEST" | cut -f1) on disk, run files parse"

@@ -196,6 +196,53 @@ the drain tail spans 85.1 s and 19.1 s, about 17 and 19 think periods.
 below the point where it could matter, so this is positive evidence rather than
 an absence of evidence.
 
+## Reading these trees: gate every analysis on DONE
+
+The E2 tree was collected incrementally, every five minutes while the sweep
+ran, so that a reclaimed lab session could never cost more than five minutes
+of work. The cost of that choice is that a collect taken mid-run copies
+directories the workload is still writing. One arrived with 26 commits instead
+of ~69, no `final_state`, and line 538 of its history truncated mid-write.
+
+**A partial history does not announce itself. It yields a smaller, entirely
+plausible number.** Read as complete, that run reported 96 conflicts instead
+of 372 and a throughput of 3.93 against the true 1.33 — which looks exactly
+like a run-to-run stability problem rather than a truncated file. It was very
+nearly reported as one.
+
+The `DONE` marker is the gate, and it held: `tools/plots` saw 12 directories,
+accepted the 10 with `DONE`, and excluded both partials. `compare.py` and
+`collect.sh` do the same. But the natural way to write a quick analysis script
+is to glob the directories and read them, which does **not** gate, so:
+
+- require `DONE` in any script that reads these trees;
+- skip `-invalid-` and `-superseded-` directories, which are archived attempts
+  that keep their `DONE` marker;
+- if a run must be read without `DONE`, check that the history's last line
+  parses and that a `final_state` event is present.
+
+`collect.sh` now reports directories without `DONE` as in flight rather than
+copying them silently, and checks the last line and `final_state` of every
+history it does accept, since truncation is what a copy-during-write produces.
+
+## Run-to-run stability, as distinct from seed sensitivity
+
+The E2 grid's default point (20 agents, 10 keys, `hotKeyP` 0.5, think 1 s) is
+the same parameter set as `ec2net-think1000ms`, measured an hour earlier on the
+same instances under a different config id, so it is a genuine second
+measurement rather than an archived attempt.
+
+Baseline reproduces to **0.1%**: 20.72 against 20.70 transactions per second.
+
+That is a stability figure the single-seed design could not otherwise provide,
+and it matters because the ±16% band quoted throughout this file is measured
+*seed-to-seed*, which conflates two things: genuine sensitivity to the seed,
+and plain run-to-run variation on identical inputs. A point reproducing to
+0.1% an hour apart says the second component is small, at least for baseline —
+which has no conflicts and is therefore the least sensitive case. OCC's
+stability is the figure that matters, since it is the strategy whose outcome
+depends on contention races.
+
 ## Limitations
 
 - **One seed per point.** Deltas smaller than about ±16% cannot be separated

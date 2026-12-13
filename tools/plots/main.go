@@ -21,6 +21,13 @@ import (
 type event struct {
 	TS    int64  `json:"ts"`
 	Event string `json:"event"`
+	// wastedMs is carried on the ATTEMPT-level events (commit_conflict,
+	// commit_rejected, ...), not rolled up onto txn_done. Summing only
+	// terminal events reports zero wasted time for every run, which is how
+	// this metric went unplotted: the headline number looks absent rather
+	// than wrong. Sum it across every event instead.
+	WastedMs int64 `json:"wastedMs"`
+	WaitMs   int64 `json:"waitMs"`
 }
 
 // runCfg mirrors the fields of internal/workload.Cfg we need. Note that
@@ -28,19 +35,19 @@ type event struct {
 // time.Duration values in nanoseconds (Go's default JSON encoding), not
 // milliseconds despite the name. Convert on read.
 type runCfg struct {
-	Strategy      string  `json:"strategy"`
-	Agents        int     `json:"agents"`
-	Keys          int     `json:"keys"`
-	HotKeyP       float64 `json:"hotKeyP"`
-	ThinkNs       int64   `json:"thinkMs"`
+	Strategy string  `json:"strategy"`
+	Agents   int     `json:"agents"`
+	Keys     int     `json:"keys"`
+	HotKeyP  float64 `json:"hotKeyP"`
+	ThinkNs  int64   `json:"thinkMs"`
 	// A trace-driven run carries thinkMs=0 and names a file instead, so the
 	// file is what distinguishes it from a genuine zero-think run.
-	ThinkFile     string  `json:"thinkFile"`
-	LeaseTTLNs    int64   `json:"leaseTtlMs"`
-	MaxCommits    int     `json:"maxCommits"`
-	Seed          uint64  `json:"seed"`
-	Run           string  `json:"runId"`
-	InstanceType  string  `json:"instanceType"`
+	ThinkFile    string `json:"thinkFile"`
+	LeaseTTLNs   int64  `json:"leaseTtlMs"`
+	MaxCommits   int    `json:"maxCommits"`
+	Seed         uint64 `json:"seed"`
+	Run          string `json:"runId"`
+	InstanceType string `json:"instanceType"`
 }
 
 func (c runCfg) ThinkMs() int    { return int(c.ThinkNs / 1_000_000) }
@@ -50,6 +57,14 @@ func (c runCfg) LeaseTTLMs() int { return int(c.LeaseTTLNs / 1_000_000) }
 type clientResult struct {
 	committed int
 	windowMs  int64
+	wastedMs  int64
+	waitMs    int64
+	conflicts int
+	abandoned int
+	// allCommits is the untrimmed commit_ok count. wastedMs is summed over
+	// every event, warm-up included, so the per-commit ratio must use the
+	// untrimmed count or it is inflated by the trim fraction.
+	allCommits int
 }
 
 func main() {
@@ -95,7 +110,7 @@ func run(resultsDir, outDir string) error {
 		if _, err := os.Stat(filepath.Join(dir, "DONE")); err != nil {
 			continue
 		}
-		cfg, tput, ok, err := aggregateRun(dir)
+		cfg, tput, totals, ok, err := aggregateRun(dir)
 		if err != nil {
 			return fmt.Errorf("%s: %w", e.Name(), err)
 		}
@@ -110,9 +125,13 @@ func run(resultsDir, outDir string) error {
 		}
 		a.cfgs = append(a.cfgs, cfg)
 		a.throughputs = append(a.throughputs, tput)
+		a.totals = append(a.totals, totals)
 	}
 
 	if err := writeCSV(filepath.Join(outDir, "aggregates.csv"), buckets); err != nil {
+		return err
+	}
+	if err := writeWastedSVG(filepath.Join(outDir, "wasted.svg"), buckets); err != nil {
 		return err
 	}
 	if err := writeThroughputSVG(filepath.Join(outDir, "throughput.svg"), buckets); err != nil {
@@ -124,30 +143,62 @@ func run(resultsDir, outDir string) error {
 // aggregateRun reads one run directory and returns the config and that run's
 // committed-throughput (sum across clients, per-client window). Reports ok=false
 // if the directory has no history files.
-func aggregateRun(dir string) (runCfg, float64, bool, error) {
+// minWindowMs is the shortest commit window that yields a meaningful rate.
+// Runs at think=0 finish in a few hundred milliseconds, so the original 1000ms
+// floor excluded genuine fast runs.
+const minWindowMs = 100
+
+// runTotals is one run's cost side, summed over its clients.
+type runTotals struct {
+	wastedMs   int64
+	waitMs     int64
+	conflicts  int
+	abandoned  int
+	committed  int
+	allCommits int
+}
+
+func aggregateRun(dir string) (runCfg, float64, runTotals, bool, error) {
 	cfg, err := readRunCfg(dir)
 	if err != nil {
-		return runCfg{}, 0, false, err
+		return runCfg{}, 0, runTotals{}, false, err
 	}
 	histories, err := filepath.Glob(filepath.Join(dir, "history-*.jsonl"))
 	if err != nil {
-		return runCfg{}, 0, false, err
+		return runCfg{}, 0, runTotals{}, false, err
 	}
 	if len(histories) == 0 {
-		return cfg, 0, false, nil
+		return cfg, 0, runTotals{}, false, nil
 	}
 	var total float64
+	var t runTotals
+	contributed := 0
 	for _, h := range histories {
 		cr, err := clientThroughput(h)
 		if err != nil {
-			return runCfg{}, 0, false, fmt.Errorf("%s: %w", filepath.Base(h), err)
+			return runCfg{}, 0, runTotals{}, false, fmt.Errorf("%s: %w", filepath.Base(h), err)
 		}
-		if cr.windowMs < 1000 || cr.committed == 0 {
-			continue // zero-floor rule from the plan
+		// The cost side is independent of the throughput window: wasted
+		// reasoning is wasted whether or not the run lasted a second. Sum it
+		// before the floor, or short runs silently report zero wasted time.
+		t.wastedMs += cr.wastedMs
+		t.waitMs += cr.waitMs
+		t.conflicts += cr.conflicts
+		t.abandoned += cr.abandoned
+		t.committed += cr.committed
+		t.allCommits += cr.allCommits
+		// Floor guards against dividing by a window too short to mean
+		// anything. It must not score the client zero: with one history per
+		// run that turned a legitimate 269ms run into "0.000 commits/s"
+		// rather than leaving it out of the average.
+		if cr.windowMs < minWindowMs || cr.committed == 0 {
+			continue
 		}
+		contributed++
 		total += float64(cr.committed) / (float64(cr.windowMs) / 1000.0)
 	}
-	return cfg, total, true, nil
+	// No client cleared the floor: report the cost side, but no throughput.
+	return cfg, total, t, contributed > 0, nil
 }
 
 func readRunCfg(dir string) (runCfg, error) {
@@ -178,6 +229,8 @@ func clientThroughput(path string) (clientResult, error) {
 	s.Buffer(make([]byte, 1<<20), 1<<24)
 	var firstTS, lastCommitTS int64 = -1, -1
 	var commitTS []int64
+	var wastedMs, waitMs int64
+	var conflicts, abandoned int
 	for s.Scan() {
 		var e event
 		if err := json.Unmarshal(s.Bytes(), &e); err != nil {
@@ -189,6 +242,14 @@ func clientThroughput(path string) (clientResult, error) {
 		if e.Event == "commit_ok" {
 			commitTS = append(commitTS, e.TS)
 			lastCommitTS = e.TS
+		}
+		wastedMs += e.WastedMs
+		waitMs += e.WaitMs
+		switch e.Event {
+		case "commit_conflict":
+			conflicts++
+		case "txn_abandoned":
+			abandoned++
 		}
 	}
 	if err := s.Err(); err != nil {
@@ -204,7 +265,12 @@ func clientThroughput(path string) (clientResult, error) {
 	if keptCommits <= 0 {
 		return clientResult{}, nil
 	}
-	return clientResult{committed: keptCommits, windowMs: lastCommitTS - firstTS}, nil
+	return clientResult{
+		committed: keptCommits, windowMs: lastCommitTS - firstTS,
+		wastedMs: wastedMs, waitMs: waitMs,
+		conflicts: conflicts, abandoned: abandoned,
+		allCommits: n,
+	}, nil
 }
 
 type key struct {
@@ -219,6 +285,43 @@ type key struct {
 type agg struct {
 	cfgs        []runCfg
 	throughputs []float64
+	totals      []runTotals
+}
+
+// wastedPerCommit is the headline metric: seconds of reasoning discarded per
+// successful commit, averaged over the bucket's runs.
+func (a *agg) wastedPerCommit() float64 {
+	var w, c float64
+	for _, t := range a.totals {
+		w += float64(t.wastedMs)
+		c += float64(t.allCommits)
+	}
+	if c == 0 {
+		return 0
+	}
+	return w / 1000.0 / c
+}
+
+func (a *agg) meanWastedSec() float64 {
+	if len(a.totals) == 0 {
+		return 0
+	}
+	var w float64
+	for _, t := range a.totals {
+		w += float64(t.wastedMs)
+	}
+	return w / 1000.0 / float64(len(a.totals))
+}
+
+func (a *agg) meanConflicts() float64 {
+	if len(a.totals) == 0 {
+		return 0
+	}
+	var n float64
+	for _, t := range a.totals {
+		n += float64(t.conflicts)
+	}
+	return n / float64(len(a.totals))
 }
 
 func writeCSV(path string, buckets map[key]*agg) error {
@@ -229,7 +332,7 @@ func writeCSV(path string, buckets map[key]*agg) error {
 	defer f.Close()
 	w := bufio.NewWriter(f)
 	defer w.Flush()
-	fmt.Fprintln(w, "strategy,agents,keys,hot_p,think_ms,think_src,repeats,throughput_mean,throughput_min,throughput_max")
+	fmt.Fprintln(w, "strategy,agents,keys,hot_p,think_ms,think_src,repeats,throughput_mean,throughput_min,throughput_max,conflicts,wasted_s,wasted_per_commit_s")
 	type row struct {
 		k key
 		a *agg
@@ -255,9 +358,10 @@ func writeCSV(path string, buckets map[key]*agg) error {
 		if r.k.thinkFile != "" {
 			thinkSrc = "trace"
 		}
-		fmt.Fprintf(w, "%s,%d,%d,%g,%d,%s,%d,%.3f,%.3f,%.3f\n",
+		fmt.Fprintf(w, "%s,%d,%d,%g,%d,%s,%d,%.3f,%.3f,%.3f,%.1f,%.1f,%.2f\n",
 			r.k.strategy, r.k.agents, r.k.keys, r.k.hotP, r.k.thinkMs, thinkSrc,
-			len(r.a.throughputs), mean, min, max)
+			len(r.a.throughputs), mean, min, max,
+			r.a.meanConflicts(), r.a.meanWastedSec(), r.a.wastedPerCommit())
 	}
 	return nil
 }
@@ -311,7 +415,7 @@ func writeThroughputSVG(path string, buckets map[key]*agg) error {
 	}
 
 	const (
-		w, h     = 800, 400
+		w, h       = 800, 400
 		padL, padR = 60, 20
 		padT, padB = 30, 60
 	)
@@ -357,4 +461,69 @@ func strategyColor(s string) string {
 	default:
 		return "#555555"
 	}
+}
+
+// writeWastedSVG plots the project's headline metric: seconds of reasoning
+// discarded per successful commit, by strategy and think time. A log-ish
+// scale is avoided deliberately -- the point of the chart is that the bars
+// for long think times dwarf the short ones, and flattening them would hide
+// the finding.
+func writeWastedSVG(path string, buckets map[key]*agg) error {
+	type row struct {
+		k    key
+		perC float64
+	}
+	var rows []row
+	for k, a := range buckets {
+		rows = append(rows, row{k, a.wastedPerCommit()})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].k.thinkMs != rows[j].k.thinkMs {
+			return rows[i].k.thinkMs < rows[j].k.thinkMs
+		}
+		return rows[i].k.strategy < rows[j].k.strategy
+	})
+	maxV := 0.0
+	for _, r := range rows {
+		if r.perC > maxV {
+			maxV = r.perC
+		}
+	}
+	if maxV <= 0 {
+		maxV = 1
+	}
+	const w, h, padL, padT, padB = 900, 420, 70, 40, 70
+	plotW, plotH := w-padL-40, h-padT-padB
+	var sb strings.Builder
+	fmt.Fprintf(&sb, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" font-family="sans-serif" font-size="12">`, w, h)
+	fmt.Fprintf(&sb, `<text x="%d" y="18" font-weight="bold">Wasted reasoning per committed write (s), by strategy and think time</text>`, padL)
+	fmt.Fprintf(&sb, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="black"/>`, padL, padT, padL, padT+plotH)
+	fmt.Fprintf(&sb, `<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="black"/>`, padL, padT+plotH, padL+plotW, padT+plotH)
+	fmt.Fprintf(&sb, `<text x="4" y="%d" transform="rotate(-90 4 %d)">wasted s / commit</text>`, padT+plotH/2, padT+plotH/2)
+	barW := float64(plotW) / float64(len(rows))
+	for i, r := range rows {
+		bh := r.perC / maxV * float64(plotH)
+		x := float64(padL) + float64(i)*barW
+		y := float64(padT+plotH) - bh
+		color := map[string]string{"baseline": "#888", "occ": "#c44", "locking": "#48c"}[r.k.strategy]
+		if color == "" {
+			color = "#666"
+		}
+		fmt.Fprintf(&sb, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s"/>`, x, y, barW*0.8, bh, color)
+		label := fmt.Sprintf("%d", r.k.thinkMs)
+		if r.k.thinkFile != "" {
+			label = "llm"
+		}
+		fmt.Fprintf(&sb, `<text x="%.1f" y="%d" text-anchor="middle">%s</text>`, x+barW*0.4, padT+plotH+16, label)
+		fmt.Fprintf(&sb, `<text x="%.1f" y="%d" text-anchor="middle" font-size="10">%s</text>`, x+barW*0.4, padT+plotH+30, r.k.strategy)
+		if r.perC > 0 {
+			fmt.Fprintf(&sb, `<text x="%.1f" y="%.1f" text-anchor="middle">%.2f</text>`, x+barW*0.4, y-4, r.perC)
+		}
+	}
+	fmt.Fprintf(&sb, `<text x="%d" y="%d" font-size="10">think time (ms); zero bars mean no reasoning was discarded</text>`, padL, h-8)
+	sb.WriteString(`</svg>`)
+	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }

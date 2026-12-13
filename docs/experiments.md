@@ -65,18 +65,23 @@ reach, and are labelled as such throughout.
 Mean over 3 seeds unless noted. `wasted_s` is summed `wastedMs` over all
 attempt-level events; `w/commit` is wasted seconds per successful commit.
 
-| think | strategy | n | conflicts | wasted_s | w/commit_s | tput/s | sd |
+| think | strategy | n | conflicts | wasted_s | w/commit_s | tput/s | min-max |
 |---|---|---|---|---|---|---|---|
-| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 274.39 | 9.32 |
-| 0 | occ | 3 | 69 | 0.0 | 0.00 | 105.44 | 24.25 |
-| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 184.24 | 8.30 |
-| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 11.01 | 1.61 |
-| llm | baseline | 3 | 0 | 0.0 | 0.00 | 106.65 | 5.16 |
-| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 22.36 | 0.15 |
-| 1s | occ | 3 | 343 | 343.3 | 4.97 | 1.52 | 0.06 |
-| 5s | baseline | 3 | 0 | 0.0 | 0.00 | 4.57 | 0.01 |
-| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.31 | 0.03 |
-| 30s | baseline | 2 | 0 | 0.0 | 0.00 | 0.77 | 0.00 |
+| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 245.63 | 236.8-252.0 |
+| 0 | occ | 3 | 69 | 0.0 | 0.00 | 95.52 | 75.7-118.9 |
+| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 131.26 | 128.6-136.4 |
+| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 9.89 | 8.3-10.9 |
+| llm | baseline | 3 | 0 | 0.0 | 0.00 | 81.20 | 77.7-84.1 |
+| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 15.39 | 15.3-15.5 |
+| 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.36 | 1.32-1.41 |
+| 5s | baseline | 3 | 0 | 0.0 | 0.00 | 3.13 | 3.13-3.14 |
+| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.28 | 0.25-0.31 |
+| 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.53 | 0.53-0.53 |
+
+All figures are produced by `tools/plots` over the results tree, so they are
+reproducible from the committed data: `plots -results results/experiments/e1`.
+Throughput counts commits after a 10% warm-up trim over the window from the
+run's first event to its last commit.
 
 **The headline finding.** Wasted reasoning time grows far faster than the
 conflict count that causes it. From think=100ms to think=5s, conflicts rise
@@ -96,7 +101,7 @@ discard. This is the control that isolates the mechanism -- the cost is not
 conflict itself, it is conflict multiplied by the value of what was in flight.
 
 **What baseline buys and what it costs.** `baseline` records zero conflicts
-and zero wasted time at every think time, and is 2.6x to 16.7x faster than
+and zero wasted time at every think time, and is 2.6x to 13.3x faster than
 OCC. It is also wrong: across every run recorded in this project's sweep logs
 the linearizability checker reports FAIL on all 38 baseline runs and PASS on
 all 30 OCC runs, with no exception in either direction. In the currently
@@ -106,21 +111,22 @@ that shows what correctness costs, not as a candidate.
 
 ## 4. Seed variance
 
-Standard deviation across 3 seeds, as a percentage of mean throughput:
+Spread across 3 seeds, as the wider of (max-mean) and (mean-min) over the
+mean:
 
 | think | baseline | occ |
 |---|---|---|
-| 0 | 3.4% | 23.0% |
-| 100ms | 4.5% | 14.6% |
-| 1s | 0.7% | 3.9% |
-| 5s | 0.2% | 9.7% |
+| 0 | 3.1% | 22.6% |
+| 100ms | 3.0% | 13.4% |
+| 1s | 0.5% | 3.6% |
+| 5s | 0.1% | 10.2% |
 
 OCC is consistently noisier than baseline, which is expected: its throughput
 depends on how conflicts happen to interleave, and baseline has none. The
 worst case is 23% at think=0, where runs are short and scheduling noise
 dominates.
 
-Effect sizes between strategies are 2.6x to 16.7x, so three seeds separate
+Effect sizes between strategies are 2.6x to 13.3x, so three seeds separate
 the strategies comfortably. They are not sufficient to resolve differences
 below roughly 25% at think=0, nor below about 10% for OCC generally.
 
@@ -140,8 +146,10 @@ Honest accounting of what is not yet measured:
   agent count, key count or hot-key skew is supported yet.
 - **The EC2 loopback leg** is still running, so the loopback-vs-VPC
   throughput comparison in section 6 is not yet closed.
-- **No wasted-time plot exists.** `tools/plots/main.go` does not read
-  `wastedMs`; the table in section 3 was produced by a separate aggregation.
+- ~~No wasted-time plot exists.~~ Fixed: `tools/plots` now reads `wastedMs`,
+  emits `conflicts`, `wasted_s` and `wasted_per_commit_s` in
+  `aggregates.csv`, and writes `wasted.svg`. See 7.5 for two bugs this
+  surfaced.
 
 ## 6. EC2: does any of this depend on a real network?
 
@@ -209,29 +217,29 @@ The EC2 leg is currently the only source of collected `locking` data.
 
 | think | strategy | commits | conflicts | wasted_s | tput/s |
 |---|---|---|---|---|---|
-| 0 | locking | 69 | 0 | 0.0 | 319.44 |
-| 0 | occ | 69 | 53 | 0.0 | 203.54 |
-| 100ms | locking | 69 | 0 | 0.0 | 16.35 |
-| 100ms | occ | 69 | 161 | 16.1 | 10.91 |
-| 1s | locking | 69 | 0 | 0.0 | 1.81 |
-| 1s | occ | 69 | 372 | 372.0 | 1.46 |
-| 5s | locking | 68 | 0 | 0.0 | 0.40 |
-| 5s | occ | 69 | 489 | 2445.0 | 0.33 |
+| 0 | locking | 69 | 0 | 0.0 | 286.36 |
+| 0 | occ | 69 | 53 | 0.0 | 183.67 |
+| 100ms | locking | 69 | 0 | 0.0 | 14.57 |
+| 100ms | occ | 69 | 161 | 16.1 | 9.80 |
+| 1s | locking | 69 | 0 | 0.0 | 1.61 |
+| 1s | occ | 69 | 372 | 372.0 | 1.31 |
+| 5s | locking | 68 | 0 | 0.0 | 0.35 |
+| 5s | occ | 69 | 489 | 2445.0 | 0.29 |
 
 **Locking wastes no reasoning at any think time**, which is what holding a
 lease across the reasoning step buys: no attempt is ever discarded, so there is
 nothing to waste. It also passes the linearizability checker everywhere.
 
 The result that matters is the direct comparison. At think >= 100ms, locking
-is not merely safer than OCC -- it is **faster**: 16.35 against 10.91 at 100ms,
-1.81 against 1.46 at 1s, 0.40 against 0.33 at 5s. The usual argument for
+is not merely safer than OCC -- it is **faster**: 14.57 against 9.80 at 100ms,
+1.61 against 1.31 at 1s, 0.35 against 0.29 at 5s. The usual argument for
 optimism is that conflicts are rare enough that avoiding lock overhead wins.
 Under this workload that argument fails, because retried attempts re-run the
 whole reasoning step, so OCC pays for contention in units of think time while
 locking pays for it in units of lease wait.
 
 Optimism does not win anywhere in this table, think=0 included, where locking
-leads 319.44 to 203.54. On this workload -- 20 agents over 10 keys with hot-key
+leads 286.36 to 183.67. On this workload -- 20 agents over 10 keys with hot-key
 probability 0.5 -- contention is high enough that OCC's retry cost exceeds
 locking's wait cost even with no reasoning to discard. A workload with low
 enough contention would reverse that; this one does not reach it, and the
@@ -290,3 +298,71 @@ than sleeping out a think it cannot use; and lease release is issued on a
 fresh context, so a cancelled transaction context cannot short-circuit the
 release and strand a lease for its full TTL. Server-side TTL expiry is the
 backstop.
+
+### 7.5 A missing build directory reports itself as a WAL error
+
+`scripts/faults/lib.sh:63` builds `storage`, `workload`, `checker` and
+`waldump` once into a single temp directory and reuses it for every
+configuration in the sweep. `:160` runs `waldump` after each run to dump each
+node's WAL. If anything removes that directory mid-sweep, every configuration
+from that point on fails, not only the run in flight, and the failure appears
+at the checker stage as
+
+    .../tmp.XXXXXXXX/waldump: No such file or directory
+    waldump node-1 failed
+
+That message points at the WAL. The WAL is fine; the binary that reads it is
+gone. One E1 sweep lost a configuration this way, and the symptom is about the
+most misleading place the cause could surface -- the next person to hit it
+will be reading a WAL error and looking for data corruption.
+
+The sweep builds once and then trusts the directory for its whole run, which
+can be an hour or more. Verifying the binaries exist before each
+configuration, and rebuilding if not, would turn a silent cascade into one
+recoverable step.
+
+### 7.6 Progress watchdogs must watch work, not reporting
+
+A watchdog that flagged the sweep log going quiet for 8 minutes produced only
+false alarms. `sweep.sh` prints one line when a configuration starts and one
+when it finishes, and nothing in between, so a legitimate quiet period is as
+long as the configuration itself -- 26 minutes at the `think=30000ms` cap, more
+than three times the threshold. The rule held for the short-think
+configurations that run first, which is why it appeared sound before reaching
+the expensive ones, and it would have fired through every `locking`
+configuration had it been left in place.
+
+Liveness has to be keyed to something that advances with work rather than with
+reporting. The in-flight run's `history-*.jsonl` grows on every commit, so
+requiring both the log and that file to be frozen distinguishes a wedged run
+from a slow one at any configuration length.
+
+### 7.5 Two bugs the wasted-time plot surfaced
+
+Adding `wastedMs` to `tools/plots` exposed two defects in the existing
+aggregation, both of which silently produced plausible-looking numbers.
+
+**The window floor scored short runs as zero rather than excluding them.**
+`aggregateRun` skipped any client whose commit window was under 1000ms, but
+the skip fell through to a running sum over clients. With one history file
+per run, skipping the only client left the total at 0, so a legitimate run
+at think=0 -- 69 commits in a 269ms window -- was reported as **0.000
+commits/s** and averaged in as a zero. Four configurations were affected,
+including every think=0 and think=100ms baseline row. The floor is now 100ms
+and a run that fails it is excluded from the average instead of counted as
+zero.
+
+**Wasted time per commit was inflated by the warm-up trim.** `wastedMs` is
+summed over every event in the history, warm-up included, but the commit
+count it was divided by had the first 10% of commits trimmed. The mismatched
+denominator inflated the ratio by about 10% (38.02 became 41.64 at
+think=5s). The ratio now divides by the untrimmed commit count.
+
+Both are worth recording because neither produced an error or an obviously
+wrong figure. The first returned a clean zero, which reads as "no throughput"
+rather than "not measured"; the second returned a number roughly 10% too
+large, which no sanity check would catch. The wasted-time metric itself had
+never been read at all -- `wastedMs` is carried on the attempt-level events
+(`commit_conflict` and friends) and is not rolled up onto `txn_done`, so a
+reader who aggregated only terminal events would conclude the project's
+headline metric was identically zero in every run.

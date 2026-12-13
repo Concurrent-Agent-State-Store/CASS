@@ -34,7 +34,11 @@ th,td{border:1px solid #999;padding:1px 5px}
 code{font-size:8.5pt}
 CSS
 
-pandoc "$SRC" -s -c print.css --embed-resources -o "$TMP/doc.html"
+# pandoc resolves -c against its working directory, not the output's, so the
+# stylesheet must be found from inside $TMP or --embed-resources silently
+# skips it and the document renders with default styling.
+SRC_ABS=$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")
+( cd "$TMP" && pandoc "$SRC_ABS" -s -c print.css --embed-resources -o doc.html )
 "$CHROME" --headless --disable-gpu --no-pdf-header-footer \
   --print-to-pdf="$OUT" "file://$TMP/doc.html" 2>/dev/null
 

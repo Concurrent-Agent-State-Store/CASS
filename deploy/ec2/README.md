@@ -91,7 +91,7 @@ The whole sweep is a couple of dollars of instance time; a forgotten
 | `shutdown -h +240` armed in user-data | `up.sh` | the instance powers off (and so deletes itself) four hours after boot even if every script here fails. It is the first thing user-data does, before anything that could fail |
 | `DeleteOnTermination=true` | `up.sh` | no orphan EBS volume |
 | `Project=CASS` on instances and volumes | `up.sh` | `down.sh` can find strays without `hosts.env` |
-| `SHUTDOWN_AFTER=1` | `run_sweep.sh` | the instance terminates itself the moment the sweep returns, whatever the hour. Collect results first |
+| `SHUTDOWN_AFTER=1` | `run_sweep.sh` | **opt-in, default 0.** The instance terminates itself the moment the sweep returns, whatever the hour -- and `DeleteOnTermination` then destroys the results with the root volume. Only set it once the results are already off the box; a human intending to collect in time is not a guard |
 | `--budget-min` | `sweep.sh` | whole-sweep wall-clock budget, checked before each config |
 | `--config-cap-min` | `sweep.sh` | per-config cap; `run_capped` kills an overrunning run and its children |
 | `--min-free-gb` | `sweep.sh` | refuses to start a config with too little disk |
@@ -99,6 +99,30 @@ The whole sweep is a couple of dollars of instance time; a forgotten
 
 `down.sh` ends by printing every instance in the account, in any state, with
 the ones still tagged `Project=CASS` called out separately. Read that list.
+
+**Verifying the shutdown behaviour: do not use `describe-instances`.** It
+accepts `InstanceInitiatedShutdownBehavior` as a query field and returns
+`None` for it on a running instance, which reads as "not set" and is not. The
+authoritative call is per instance:
+
+```bash
+aws ec2 describe-instance-attribute --instance-id i-... \
+  --attribute instanceInitiatedShutdownBehavior \
+  --query 'InstanceInitiatedShutdownBehavior.Value' --output text
+```
+
+A guard that reports `None` when it is in fact armed is the same failure shape
+as every other one in this project: the check returns a plausible value rather
+than an error. Here it errs safe, but the inverse spelling of the same mistake
+would read as armed when nothing was.
+
+The four-hour user-data backstop is likewise not visible to `shutdown --show`
+on this systemd; read `/run/systemd/shutdown/scheduled`, whose `USEC` field is
+epoch microseconds:
+
+```bash
+cat /run/systemd/shutdown/scheduled
+```
 
 ## Running it
 

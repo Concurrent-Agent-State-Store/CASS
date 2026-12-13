@@ -35,7 +35,7 @@ Three strategies are compared, holding everything else fixed:
 | Hot-key probability | 0.5 (E1); 0.0/0.5/0.9 (E2) |
 | Think time | 0, 100ms, 1s, 5s, 30s, and an LLM trace |
 | Lease TTL | 5s, max lifetime 20s (4 x TTL) |
-| Commits per run | 50 (reduced from 200; see 6.1) |
+| Commits per run | 50 (reduced from 200; see 7.1) |
 | Seeds | 3 per configuration |
 
 Per the fairness rule in `README.md`, `--agents`, `--keys`, `--hot-key-p`, the
@@ -128,24 +128,123 @@ below roughly 25% at think=0, nor below about 10% for OCC generally.
 
 Honest accounting of what is not yet measured:
 
-- **`locking` is entirely uncollected at this scale** (0 of 18 E1 configs),
-  so no throughput or wasted-time number for it appears above. Its
-  *correctness* is better supported: the sweep logs record 15 `locking` runs
-  from reduced-scale dry runs, all PASS, with no FAIL in any run of this
-  project. See 6.2 for the structural prediction still awaiting
-  confirmation.
+- **`locking` is uncollected in the laptop E1 sweep** (0 of 18 configs). The
+  only collected locking data is the EC2 leg in section 6.3: 4 configs, 1 seed
+  each, think 0 to 5s. So every locking claim here rests on single seeds and
+  needs the E1 seeds to confirm. No locking run in this project has ever
+  failed the checker (15 PASS in dry runs, 4 PASS on EC2, 0 FAIL). See 7.2 for
+  the think=30s prediction, which remains unconfirmed at any scale.
 - **`occ` at think=30s and on the LLM trace** are not yet collected, so the
   wasted-time curve has no measured point above 5s for OCC.
 - **E2 (the contention sweep, 63 configs)** has not started. No claim about
   agent count, key count or hot-key skew is supported yet.
-- **EC2 results are collected but not yet transferred** (12 of 12 configs,
-  network shape). Numbers are not in this draft.
+- **The EC2 loopback leg** is still running, so the loopback-vs-VPC
+  throughput comparison in section 6 is not yet closed.
 - **No wasted-time plot exists.** `tools/plots/main.go` does not read
   `wastedMs`; the table in section 3 was produced by a separate aggregation.
 
-## 6. Notes on method
+## 6. EC2: does any of this depend on a real network?
 
-### 6.1 Reduced commit count
+Every number in section 3 was measured with the three storage nodes on
+loopback. A reasonable objection is that loopback understates network cost, so
+the whole comparison might be an artefact of running on one machine. The EC2
+leg tests that directly: two `m5.large` instances in one availability zone,
+three storage nodes on one, the workload on the other, reached over the VPC.
+Data in `results/experiments/ec2/ec2net/` on branch `claude/ec2-deploy-c09cf8`
+(12 of 12 configs, 1 seed, 50 commits).
+
+### 6.1 Same-AZ VPC costs about 2.1x loopback, not 20x
+
+Measured with raw-socket round trips on one persistent connection with
+`TCP_NODELAY`, 2000 samples after 50 warm-ups, same node, cluster idle, three
+repeats:
+
+| path | p50 | mean |
+|---|---|---|
+| loopback (127.0.0.1) | 0.073 / 0.073 / 0.076 ms | ~0.077 ms |
+| same-AZ VPC | 0.157 / 0.161 / 0.165 ms | ~0.162 ms |
+
+That is **+0.085 ms per request, a 2.1x ratio**, repeatable to within 0.01 ms
+across repeats.
+
+This refutes the premise the EC2 leg was commissioned under, which assumed
+loopback understates network cost by roughly 20x. It does not. Loopback is not
+free -- it is ~0.073 ms of syscall, HTTP parse and handler time -- and same-AZ
+adds only ~0.085 ms of wire on top. A 20x ratio would require loopback near
+0.008 ms, which no HTTP round trip achieves.
+
+Two measurement notes, because they decide whether the number is usable. An
+earlier attempt with Python's `http.client` gave 0.235 ms loopback against
+0.240-0.354 ms VPC; those are not reported, because the client's own ~0.16 ms
+per-request overhead swamps the effect. An even earlier cold-connection `curl`
+measurement gave 0.73 ms and is also discarded, since it includes TCP setup and
+was taken while a sweep was running. Only the raw-socket numbers are quoted.
+
+### 6.2 The wasted-time result reproduces on real hardware
+
+Wasted reasoning seconds per committed write, loopback laptop against EC2 over
+a real network:
+
+| think | laptop (3 seeds) | EC2 VPC (1 seed) |
+|---|---|---|
+| 0 | 0.00 | 0.00 |
+| 100ms | 0.24 | 0.23 |
+| 1s | 4.97 | 5.39 |
+| 5s | 38.02 | 35.43 |
+
+Different CPU, different Go toolchain, different storage, and a real network
+between client and store -- and the curve is the same within seed noise. The
+finding is a property of the interaction between reasoning time and optimistic
+concurrency control, not of the test harness.
+
+The reason it survives is quantitative: +0.085 ms across roughly three requests
+per transaction is ~0.25 ms, against transactions lasting 1000 ms or more. The
+network is three to four orders of magnitude below the think step. **For this
+workload, same-AZ network latency is irrelevant** -- which is itself the
+answer to the objection, rather than a failure to find an effect.
+
+### 6.3 Locking: the contrast OCC is measured against
+
+The EC2 leg is currently the only source of collected `locking` data.
+
+| think | strategy | commits | conflicts | wasted_s | tput/s |
+|---|---|---|---|---|---|
+| 0 | locking | 69 | 0 | 0.0 | 319.44 |
+| 0 | occ | 69 | 53 | 0.0 | 203.54 |
+| 100ms | locking | 69 | 0 | 0.0 | 16.35 |
+| 100ms | occ | 69 | 161 | 16.1 | 10.91 |
+| 1s | locking | 69 | 0 | 0.0 | 1.81 |
+| 1s | occ | 69 | 372 | 372.0 | 1.46 |
+| 5s | locking | 68 | 0 | 0.0 | 0.40 |
+| 5s | occ | 69 | 489 | 2445.0 | 0.33 |
+
+**Locking wastes no reasoning at any think time**, which is what holding a
+lease across the reasoning step buys: no attempt is ever discarded, so there is
+nothing to waste. It also passes the linearizability checker everywhere.
+
+The result that matters is the direct comparison. At think >= 100ms, locking
+is not merely safer than OCC -- it is **faster**: 16.35 against 10.91 at 100ms,
+1.81 against 1.46 at 1s, 0.40 against 0.33 at 5s. The usual argument for
+optimism is that conflicts are rare enough that avoiding lock overhead wins.
+Under this workload that argument fails, because retried attempts re-run the
+whole reasoning step, so OCC pays for contention in units of think time while
+locking pays for it in units of lease wait.
+
+Optimism does not win anywhere in this table, think=0 included, where locking
+leads 319.44 to 203.54. On this workload -- 20 agents over 10 keys with hot-key
+probability 0.5 -- contention is high enough that OCC's retry cost exceeds
+locking's wait cost even with no reasoning to discard. A workload with low
+enough contention would reverse that; this one does not reach it, and the
+point of the sweep is that agent workloads concentrate on hot keys.
+
+One caveat: at think=5s, locking committed 68 rather than 69. Lease TTL is 5s
+against a 5s reasoning step, so this configuration sits exactly at the renewal
+boundary; see 7.2 for what happens past it. This is a single seed and should be
+confirmed.
+
+## 7. Notes on method
+
+### 7.1 Reduced commit count
 
 Runs use 50 commits rather than the planned 200. Seed-to-seed spread is 0.1%
 to 16% while the effects being measured are 2.6x to 16.7x, so the reduction
@@ -153,7 +252,7 @@ does not threaten any conclusion drawn here. It is recorded because the
 committed results directory must not be read as the full-scale run;
 `results/experiments/e1/PROVENANCE.md` carries the same note beside the data.
 
-### 6.2 The lease ceiling at think=30s
+### 7.2 The lease ceiling at think=30s
 
 Lease max lifetime is 4 x TTL = 20s. A `locking` agent with a 30s reasoning
 step therefore cannot hold its lease to commit: the lease is reclaimed mid-
@@ -165,7 +264,7 @@ This is stated as a prediction, not a result. It has been observed only in a
 20-commit dry run and **has not been reproduced at this scale** -- the three
 configurations that would confirm it are among the uncollected `locking` runs.
 
-### 6.3 Drain must equal the transaction timeout
+### 7.3 Drain must equal the transaction timeout
 
 `--drain` bounds how long in-flight transactions may finish after new ones
 stop. It was briefly set below `--txn-timeout` on the reasoning that drain
@@ -182,7 +281,7 @@ before it was reverted. The invariant `drain == txn_timeout` is asserted in
 Turnaround was instead reduced by capping `--txn-timeout` itself at 1000s,
 which leaves the invariant intact.
 
-### 6.4 Transaction timeouts release their resources
+### 7.4 Transaction timeouts release their resources
 
 A timeout that left a lease held would distort every subsequent measurement.
 It does not: `--txn-timeout` is a real context deadline; the reasoning step

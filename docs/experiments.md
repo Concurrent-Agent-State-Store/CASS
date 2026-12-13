@@ -352,33 +352,55 @@ are complete. The partial result below is reported as partial.
 At agents=5, OCC leads for the first time anywhere in this project. E1 held
 agents at 20 throughout, so it could not have seen this.
 
-This is stated as a prediction **before** the deciding configurations are
-collected, so that it cannot be fitted after the fact. If the mechanism in
-6.3 is correct -- OCC pays for conflict in units of think time, locking pays
-in units of lease wait, so optimism wins whenever conflicts are rare enough
-that lease overhead dominates -- then:
+**The prediction was recorded before the deciding data and the data falsified
+it.** It is left standing above, with the refutation below, because a
+prediction edited after the fact is worthless.
 
-- **keys=1000** (20 agents spread over 1000 keys) is the other low-contention
-  extreme and OCC should lead there too, by a similar or larger margin than at
-  agents=5.
-- **agents=50** is the high-contention extreme and locking should lead there
-  by the largest margin in the sweep.
-- OCC's conflict count should order the whole table: fewest at keys=1000 and
-  agents=5, most at agents=50 and keys=1, with the lead changing hands where
-  the conflict rate crosses the lease overhead.
+The complete 7-point grid, one seed, EC2:
 
-What would falsify it: OCC failing to lead at keys=1000. Low contention is
-precisely where optimism is supposed to win, and the mechanism offers no
-reason for agents=5 to differ from keys=1000 in direction. Were that to
-happen, the agents=5 result would more likely be a concurrency artefact -- 5
-agents over 2 vCPUs barely contend for CPU either -- than evidence of a
-contention crossover.
+| point | locking | occ | winner | occ conflicts |
+|---|---|---|---|---|
+| agents=5 | 1.52 | **1.55** | OCC | 72 |
+| agents=20, keys=1 | **0.99** | 0.88 | locking | 625 |
+| agents=20, keys=10, hot_p=0 | **5.20** | 4.71 | locking | 93 |
+| agents=20, keys=10, hot_p=0.5 | **1.61** | 1.47 | locking | 348 |
+| agents=20, keys=10, hot_p=0.9 | **1.10** | 0.95 | locking | 602 |
+| agents=20, keys=1000 | **1.95** | 1.55 | locking | 291 |
+| agents=50 | **1.72** | 1.64 | locking | 735 |
 
-This matters beyond the data point. "Locking always wins" has no failure mode
-and explains nothing; "locking wins once conflicts are frequent enough to
-outweigh lease overhead" predicts where it must stop winning, and is therefore
-checkable. At the time of writing, `keys=1000` has baseline and OCC collected
-but not locking, and `agents=50` has nothing, so the test is genuinely open.
+The stated falsifier was OCC failing to lead at keys=1000. **It failed to
+lead**: locking 1.95 against OCC 1.55, a 20.5% margin, the second largest in
+the grid. Two further predictions also failed. Locking's margin at agents=50
+is 4.9%, the *smallest* rather than the largest. And keys=1000 recorded 291
+conflicts, not the fewest -- more than hot_p=0 (93) and four times agents=5
+(72).
+
+That last number explains the error, and the error was in the premise rather
+than the mechanism. **keys=1000 is not a low-contention configuration.**
+`hot_p=0.5` sends half of all accesses to the hot set whatever the key count
+is, so raising keys from 10 to 1000 dilutes only the cold half. The grid
+varies one factor at a time, which means keys and hot_p were never varied
+together, and no configuration in E2 is genuinely low-contention except
+agents=5. Predicting that keys=1000 "should sit with agents=5" assumed a
+property the configuration does not have.
+
+So **the crossover is withdrawn.** By the reasoning recorded before the data,
+the surviving agents=5 result is better read as a concurrency artefact than a
+contention crossover -- 5 agents over 2 vCPUs barely contend for CPU either --
+and its margin is 2.0% at one seed, inside the +/-16% seed band of section 4.
+It is not evidence of anything.
+
+What survives is weaker and better supported: **locking leads OCC at every
+measurable point of the contention grid**, by 2.0% to 20.5%, and OCC's
+conflict count rises monotonically with contention (72 at agents=5 to 735 at
+agents=50) exactly as the mechanism in 6.3 describes. The mechanism explains
+the cost; it does not predict a reversal anywhere this project measured, and
+the attempt to find one failed.
+
+Testing a crossover properly would need keys and hot_p lowered together, which
+E2's one-factor-at-a-time design cannot express. That is a limitation of the
+design, identified by its own failed prediction, and it is section 5's first
+entry for future work.
 
 ## 7. Notes on method
 

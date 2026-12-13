@@ -93,9 +93,24 @@ if [[ -f "results/experiments/$EXPERIMENT/$CONFIG_ID/SKIP" ]]; then
   exit 0
 fi
 
-# Clean slate: rm -rf the dir and recreate, so no leftover history-* confuses
-# the checker. See Decisions / "Resumability".
-rm -rf "results/experiments/$EXPERIMENT/$CONFIG_ID"
+# Clean slate, but never a destructive one. The checker must not see leftover
+# history-* from an earlier attempt (Decisions / "Resumability"), so the path
+# has to be empty -- but deleting it loses the only copy of that attempt.
+# sweep.sh:217 preserves a run on its retry path; nothing preserved a run
+# re-executed by any other route, and an abandonment figure is only
+# interpretable against the drain and timeout the attempt actually used.
+# So archive instead of delete: every attempt keeps its own directory.
+OUT_DIR="results/experiments/$EXPERIMENT/$CONFIG_ID"
+if [[ -d "$OUT_DIR" ]]; then
+  if [[ -z "$(ls -A "$OUT_DIR" 2>/dev/null)" ]]; then
+    rmdir "$OUT_DIR" 2>/dev/null || true
+  else
+    # Stamp carries the PID so two attempts in the same second cannot collide.
+    ARCHIVE="${OUT_DIR}-superseded-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    mv "$OUT_DIR" "$ARCHIVE"
+    echo "  archived previous attempt to $(basename "$ARCHIVE")" >&2
+  fi
+fi
 
 setup_run "$EXPERIMENT" "$CONFIG_ID" "$STRATEGY"
 

@@ -241,7 +241,11 @@ for CONFIG_ID in $CONFIG_IDS; do
   fi
 done
 
-DONE_NOW=$(ls results/experiments/"$EXPERIMENT"/*/DONE 2>/dev/null | wc -l | tr -d ' ')
+# Archived attempts (-invalid- from the retry path, -superseded- from
+# run_experiment.sh) keep their DONE marker, so a bare glob over */DONE
+# overcounts progress. Exclude them by name.
+DONE_NOW=$(ls results/experiments/"$EXPERIMENT"/*/DONE 2>/dev/null \
+  | grep -vE -- '-(invalid|superseded)-' | wc -l | tr -d ' ')
 echo "sweep complete: $TOTAL total, $DONE_NOW done, $SKIPPED skipped, $FAILED failed, $TIMED_OUT timed out"
 echo "wall clock: $(( ($(date +%s) - SWEEP_START) / 60 ))min"
 [[ $BUDGET_HIT -eq 1 ]] && echo "stopped early: budget exhausted; rerun the same command to resume"

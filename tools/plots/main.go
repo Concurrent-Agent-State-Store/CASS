@@ -99,10 +99,13 @@ func run(resultsDir, outDir string) error {
 		if !e.IsDir() {
 			continue
 		}
-		// Runs the sweep set aside as invalid (superseded by a retry) keep
-		// their history and run-*.json, so they must be excluded by name or
-		// they are folded back into the averages they were moved out of.
-		if strings.Contains(e.Name(), "-invalid-") {
+		// Archived attempts keep their history, run-*.json and (if they got
+		// one) their DONE marker, so they must be excluded by name or they
+		// are folded back into the averages they were moved out of -- and a
+		// re-run of an already-complete config would be counted twice.
+		// "-invalid-" is written by sweep.sh's retry path, "-superseded-" by
+		// run_experiment.sh when it archives a previous attempt.
+		if strings.Contains(e.Name(), "-invalid-") || strings.Contains(e.Name(), "-superseded-") {
 			continue
 		}
 		dir := filepath.Join(resultsDir, e.Name())

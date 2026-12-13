@@ -505,3 +505,29 @@ never been read at all -- `wastedMs` is carried on the attempt-level events
 (`commit_conflict` and friends) and is not rolled up onto `txn_done`, so a
 reader who aggregated only terminal events would conclude the project's
 headline metric was identically zero in every run.
+
+### 7.8 Every attempt keeps its own directory
+
+`run_experiment.sh` began each configuration with an unconditional
+`rm -rf` of its output directory, on the sound reasoning that the checker
+must not see leftover `history-*` from an earlier attempt. The reasoning was
+right and the implementation threw away the only copy of that attempt.
+
+It mattered because an abandonment figure is uninterpretable without the
+drain and timeout the attempt actually ran under -- which is exactly the
+comparison 7.3 rests on, and that comparison survived only because
+`sweep.sh:217` happens to move a run aside on its *retry* path. Any other
+route to re-running a configuration destroyed the evidence silently.
+
+Attempts are now archived rather than deleted, as
+`<config>-superseded-<UTC>-<pid>`, alongside the `-invalid-<UTC>` directories
+the retry path already wrote. The path is still empty when the run starts, so
+the checker sees what it should.
+
+The change needed a companion fix that is easy to miss: an archived attempt
+keeps its `DONE` marker, so anything counting completions with a bare
+`*/DONE` glob now double-counts. Both `sweep.sh`'s own progress line and
+`tools/plots`' directory walk filter the archive markers by name. Without
+that, re-running one finished configuration would have silently reported four
+seeds where three exist -- a plausible wrong number, which is the failure
+mode this project kept producing.

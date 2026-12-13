@@ -1,0 +1,10 @@
+{
+  "name": "smoke",
+  "repeats": 1,
+  "strategies": ["baseline", "occ", "locking"],
+  "base": {"agents": 5, "keys": 2, "hotKeyP": 0.5, "maxCommits": 20, "duration": "30s"},
+  "vary": [
+    {"id": "think-0", "think": "0s"},
+    {"id": "think-50ms", "think": "50ms"}
+  ]
+}

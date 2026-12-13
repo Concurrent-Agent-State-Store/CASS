@@ -240,3 +240,45 @@ keeps its `DONE` marker, so anything counting completions with a bare
 that, re-running one finished configuration would have silently reported four
 seeds where three exist -- a plausible wrong number, which is the failure
 mode this project kept producing.
+
+### A refuted hypothesis: 68 commits instead of 69
+
+At think=5s the EC2 locking run committed 68 where every other configuration
+committed 69. The obvious reading was a lease effect -- a 5s think against a
+5s TTL is exactly where a marginal renewal path would show itself. That
+reading was checked and **refuted**.
+
+The event census for that run is `lease_acquired` 68, `commit_ok` 68,
+`txn_done` 68, every result `committed`, and **no** `lease_expired`,
+`lease_lost`, renewal failure, abandonment or conflict event -- in that
+configuration or in any of the four. 68 is simply where the cutoff fell: the
+workload stops issuing new transactions at `max_commits`, and agents already
+mid-transaction finish, giving 50 + 18 at think=5s and 50 + 19 at think=1s.
+The gap between the 50th and 51st commit is exactly 5.00s at think=5s and
+exactly 1.00s at think=1s -- one think period, the signature of serialized
+handoff under the lock -- and the post-cutoff tail runs 85.1s over those 18
+commits. All 20 agents committed at least once. A one-agent difference in who
+held a transaction when the counter hit 50 is the entire explanation.
+
+The same run is, instead, the project's only real-network evidence that lease
+renewal is robust: **86,547 renewals, zero failures**, every one crossing the
+0.16 ms VPC round trip. The margin is not close -- 0.085 ms of added wire
+against a 5,000 ms TTL is four orders of magnitude from mattering.
+
+Worth recording as a method note rather than a finding, because the lesson is
+about the inference: a plausible mechanism and a suggestive number are not
+evidence, and the census is what settled it. The hypothesis was stated in the
+report before it was checked, and had to be retracted.
+
+### Discarded latency measurements
+
+The 2.1x loopback-to-VPC figure in the report rests only on raw-socket
+numbers. Two earlier attempts are excluded. Python's `http.client` gave
+0.235 ms loopback against 0.240-0.354 ms VPC, where the client's own ~0.16 ms
+per-request overhead swamps the effect being measured. An earlier
+cold-connection `curl` measurement gave 0.73 ms and includes TCP setup, and
+was taken while a sweep was running on the same instance.
+
+Both would have supported a larger network penalty than the real one, which
+is the direction the EC2 leg was commissioned expecting. That is the reason
+they are named here rather than quietly dropped.

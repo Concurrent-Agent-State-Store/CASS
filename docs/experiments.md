@@ -156,47 +156,34 @@ Honest accounting of what is not yet measured:
   `aggregates.csv`, and writes `wasted.svg`. See 7.7 for two bugs this
   surfaced.
 
-## 6. EC2: does any of this depend on a real network?
+## 6. Does any of this depend on a real network?
 
-Every number in section 3 was measured with the three storage nodes on
-loopback. A reasonable objection is that loopback understates network cost, so
-the whole comparison might be an artefact of running on one machine. The EC2
-leg tests that directly: two `m5.large` instances in one availability zone,
-three storage nodes on one, the workload on the other, reached over the VPC.
-Data in `results/experiments/ec2/ec2net/` on branch `claude/ec2-deploy-c09cf8`
-(12 of 12 configs, 1 seed, 50 commits).
+**Purpose.** Every number above was measured with the three storage nodes on
+loopback, so the comparison might be an artefact of one machine. **Tradeoff
+explored:** whether transport latency changes the OCC/locking balance.
+**Setup:** two `m5.large` in one AZ, three storage nodes on one, workload on
+the other, over the VPC; plus a loopback leg on the same instance, which
+isolates transport with CPU, toolchain and disk held fixed. Data on branch
+`claude/ec2-deploy-c09cf8`.
 
-### 6.1 Same-AZ VPC costs about 2.1x loopback, not 20x
+### 6.1 Same-AZ VPC costs 2.1x loopback, not 20x
 
-Measured with raw-socket round trips on one persistent connection with
-`TCP_NODELAY`, 2000 samples after 50 warm-ups, same node, cluster idle, three
-repeats:
+Raw-socket round trips, one persistent connection, `TCP_NODELAY`, 2000 samples
+after 50 warm-ups, three repeats:
 
 | path | p50 | mean |
 |---|---|---|
-| loopback (127.0.0.1) | 0.073 / 0.073 / 0.076 ms | ~0.077 ms |
+| loopback | 0.073 / 0.073 / 0.076 ms | ~0.077 ms |
 | same-AZ VPC | 0.157 / 0.161 / 0.165 ms | ~0.162 ms |
 
-That is **+0.085 ms per request, a 2.1x ratio**, repeatable to within 0.01 ms
-across repeats.
-
-This refutes the premise the EC2 leg was commissioned under, which assumed
-loopback understates network cost by roughly 20x. It does not. Loopback is not
-free -- it is ~0.073 ms of syscall, HTTP parse and handler time -- and same-AZ
-adds only ~0.085 ms of wire on top. A 20x ratio would require loopback near
-0.008 ms, which no HTTP round trip achieves.
-
-Two measurement notes, because they decide whether the number is usable. An
-earlier attempt with Python's `http.client` gave 0.235 ms loopback against
-0.240-0.354 ms VPC; those are not reported, because the client's own ~0.16 ms
-per-request overhead swamps the effect. An even earlier cold-connection `curl`
-measurement gave 0.73 ms and is also discarded, since it includes TCP setup and
-was taken while a sweep was running. Only the raw-socket numbers are quoted.
+**+0.085 ms per request, a 2.1x ratio**, repeatable to 0.01 ms. This refutes
+the premise the EC2 leg was commissioned under, which assumed ~20x. Loopback
+is not free -- it is ~0.073 ms of syscall, HTTP parse and handler -- so a 20x
+ratio would need loopback near 0.008 ms, which no HTTP round trip achieves.
 
 ### 6.2 The wasted-time result reproduces on real hardware
 
-Wasted reasoning seconds per committed write, loopback laptop against EC2 over
-a real network:
+Wasted reasoning seconds per committed write:
 
 | think | laptop (3 seeds) | EC2 VPC (1 seed) |
 |---|---|---|
@@ -205,20 +192,14 @@ a real network:
 | 1s | 4.97 | 5.39 |
 | 5s | 38.02 | 35.43 |
 
-Different CPU, different Go toolchain, different storage, and a real network
-between client and store -- and the curve is the same within seed noise. The
-finding is a property of the interaction between reasoning time and optimistic
-concurrency control, not of the test harness.
-
-The reason it survives is quantitative: +0.085 ms across roughly three requests
-per transaction is ~0.25 ms, against transactions lasting 1000 ms or more. The
-network is three to four orders of magnitude below the think step. **For this
-workload, same-AZ network latency is irrelevant** -- which is itself the
-answer to the objection, rather than a failure to find an effect.
+Different CPU, toolchain, storage and a real network, and the curve holds
+within seed noise. **Analysis:** it survives for a quantitative reason --
+0.085 ms across ~3 requests is ~0.25 ms against transactions of 1000 ms or
+more, three to four orders of magnitude below the think step. For this
+workload same-AZ latency is irrelevant, which is the answer to the objection
+rather than a failure to find an effect.
 
 ### 6.3 Locking: the contrast OCC is measured against
-
-The EC2 leg is currently the only source of collected `locking` data.
 
 | think | strategy | commits | conflicts | wasted_s | tput/s |
 |---|---|---|---|---|---|
@@ -231,206 +212,104 @@ The EC2 leg is currently the only source of collected `locking` data.
 | 5s | locking | 68 | 0 | 0.0 | 0.38 |
 | 5s | occ | 69 | 489 | 2445.0 | 0.31 |
 
-**Locking wastes no reasoning at any think time**, which is what holding a
-lease across the reasoning step buys: no attempt is ever discarded, so there is
-nothing to waste. It also passes the linearizability checker everywhere.
+**Locking wastes no reasoning at any think time** -- holding a lease across
+the reasoning step means no attempt is ever discarded -- and it passes the
+linearizability checker everywhere.
 
-The result that matters is the direct comparison, stated at the strength the
-data supports. Locking leads OCC at **all four** think values, but these are
-single-seed points and the per-point margins (roughly 20-50%) sit inside the
-+/-23% seed band measured for OCC in section 4. The defensible claim is
-therefore the *direction* -- consistent across every think value tested -- and
-its mechanism, not the specific multiples. The usual argument for
-optimism is that conflicts are rare enough that avoiding lock overhead wins.
-Under this workload that argument fails, because retried attempts re-run the
-whole reasoning step, so OCC pays for contention in units of think time while
-locking pays for it in units of lease wait.
+**Analysis.** The usual argument for optimism is that conflicts are rare
+enough that avoiding lock overhead wins. Under this workload it fails, because
+a retried attempt re-runs the whole reasoning step: OCC pays for contention in
+units of think time, locking in units of lease wait. The mechanism is in the
+attempt counts rather than inferred from throughput -- OCC's conflicts per
+transaction climb 0.77 to 7.09 as think goes 0 to 5s and commit success falls
+56.6% to 12.4%, while locking holds zero conflicts and 100% success.
 
-The mechanism is visible in the attempt counts rather than inferred from the
-throughputs: OCC's conflicts per transaction climb from 0.77 to 7.09 as think
-goes 0 to 5s, and its commit success rate falls from 56.6% to 12.4%, while
-locking holds zero conflicts and 100% success throughout. That is the claim the
-single-seed throughputs are consistent with, and it does not depend on them.
+**Limitation.** These are single-seed points and the margins (~20-50%) sit
+inside the +/-23% seed band of section 4. The defensible claim is the
+*direction*, consistent at every think value, and its mechanism -- not the
+multiples, which should not be quoted as measured values.
 
-Optimism does not lead anywhere in this table, think=0 included, where
-locking reads 301.44 against 189.19 -- though see 6.5 on why the think=0 row
-carries no measurable precision. On this workload -- 20 agents over 10 keys with hot-key
-probability 0.5 -- contention is high enough that OCC's retry cost exceeds
-locking's wait cost even with no reasoning to discard. A workload with low
-enough contention would reverse that; this one does not reach it, and the
-point of the sweep is that agent workloads concentrate on hot keys.
+### 6.4 Transport does not change conflict behaviour
 
-At think=5s, locking committed 68 rather than 69. That is **not** a lease
-effect, and the temptation to read it as one was checked and refuted. The
-event census for that run is `lease_acquired` 68, `commit_ok` 68, `txn_done`
-68, every result `committed`, and **no** `lease_expired`, `lease_lost`,
-renewal failure, abandonment or conflict event -- in that configuration or in
-any of the four. 68 is simply where the cutoff fell: the workload stops
-issuing new transactions at `max_commits`, and the agents already mid-
-transaction finish, giving 50 + 18 at think=5s and 50 + 19 at think=1s. The
-gap between the 50th and 51st commit is exactly 5.00s at think=5s and exactly
-1.00s at think=1s -- one think period, the signature of serialized handoff
-under the lock -- and the post-cutoff tail runs 85.1s over those 18 commits.
-All 20 agents committed at least once. A one-agent difference in who held a
-transaction when the counter hit 50 is the entire explanation.
+Locking/OCC throughput ratio, both shapes: 1.42x/1.51x at 100ms, 1.28x/1.24x
+at 1s, 1.17x/1.23x at 5s. **Locking leads in all six measurable pairs across
+two transports** -- a consistent direction over six independent pairs, though
+again no individual multiple is a measured value.
 
-The same run is, instead, the project's first real-network evidence that lease
-renewal is robust: **86,547 renewals, zero failures**, every one crossing the
-0.16 ms VPC round trip. TTL 5s against a 5s reasoning step is where a marginal
-renewal path would show itself, and it is clean. The margin is not close --
-0.085 ms of added wire against a 5,000 ms TTL is four orders of magnitude from
-mattering.
+OCC conflicts per transaction, loopback against VPC, agree within a few
+percent and deviate in both directions: 2.38/2.33, 5.04/5.39, 7.87/7.09. This
+follows from the mechanism, since the conflict window is the time a stale read
+is held -- the think time -- and 0.085 ms neither lengthens nor shortens it.
+Throughput deltas scatter around zero (two of the 5s values are *positive*,
+which no network effect can produce), confirming the transport effect is below
+detection above think=0.
 
-### 6.4 Loopback against VPC on the same hardware
+### 6.5 Limitation: think=0 is below harness resolution
 
-The loopback leg runs the identical 12 configurations with the three storage
-nodes on the workload instance itself, reached over 127.0.0.1. Comparing it
-with the network leg isolates the transport, because CPU, Go toolchain, disk
-and instance type are held fixed -- which a laptop-against-EC2 comparison
-could not do.
+At think=0 these runs commit all 69 transactions in 24 ms (baseline), 100 ms
+(locking) and 169 ms (OCC). History timestamps are whole milliseconds, so
+baseline's rate rests on a 24-tick window and carries no meaningful precision.
+A CPU confound pushes the same way and cannot be removed with two instances:
+on loopback the workload and all three nodes share 2 vCPUs. What survives is
+that both legs committed identical work and the network leg took 4.6x, 2.3x
+and 2.0x as long in elapsed time -- an upper bound on transport cost, not an
+estimate of it.
 
-Locking / OCC throughput ratio, both shapes:
+### 6.6 E2: a predicted crossover, recorded before the data and refuted
 
-| think | loopback | VPC |
-|---|---|---|
-| 100ms | 1.42x | 1.51x |
-| 1s | 1.28x | 1.24x |
-| 5s | 1.17x | 1.23x |
+**Purpose.** E1 held agents at 20, so it could not detect whether locking's
+lead is contention-dependent. E2 varies contention one factor at a time at
+think=1000ms; 21 configurations at one seed cover the complete 7-point grid.
 
-**Locking leads in all six measurable pairs, in both shapes.** That is the
-claim this table supports: a consistent direction across six independent
-configuration pairs over two transports is not seed noise, even though the
-individual margins (1.17x, 1.23x, 1.24x) sit inside the seed band measured in
-section 4. No individual multiple here should be quoted as a measured value.
+Having seen OCC lead at agents=5 (1.55 against 1.52) with 8 of 21
+configurations collected, a crossover was predicted **and its falsifier
+recorded before the deciding data**: OCC should also lead at keys=1000, the
+other apparently low-contention extreme. **It did not.** Locking led there by
+25.8%, the largest margin in the grid. Two further predictions failed:
+locking's margin at agents=50 is the *smallest*, not the largest, and
+keys=1000 recorded 291 conflicts rather than the fewest.
 
-**Transport does not change conflict behaviour.** OCC conflicts per
-transaction, loopback against VPC, are 2.38/2.33 at 100ms, 5.04/5.39 at 1s and
-7.87/7.09 at 5s -- agreeing within a few percent, and deviating in both
-directions. This follows from the mechanism: the conflict window is the time a
-stale read is held, which is the think time, and 0.085 ms neither lengthens nor
-shortens it.
-
-**Above think=0 the transport effect is not detectable.** Throughput deltas,
-VPC against loopback, are -6.0/-1.2/-5.0% at 100ms, -0.9/-6.0/-3.6% at 1s and
--0.2/+16.5/+5.9% at 5s. Two of the 5s values are positive -- the network leg
-measuring faster -- which no network effect can produce, so these are noise
-around zero. That is what the 2.1x RTT of 6.1 predicts: ~0.25 ms of added wire
-per transaction against transactions of 1000 ms or more.
-
-### 6.5 Why think=0 is excluded from the throughput comparison
-
-The think=0 row is omitted above deliberately, and the reason is a limit of the
-harness rather than of the result. At think=0 on loopback these runs commit all
-69 transactions in 24 ms (baseline), 100 ms (locking) and 169 ms (OCC). History
-timestamps are whole milliseconds, so baseline's figure rests on a 24-tick
-window: the quantization error alone is several percent per boundary, and the
-derived rate of roughly 2,900 commits/s carries no meaningful precision.
-
-A CPU confound pushes the same way and cannot be removed with two instances: in
-the loopback shape the workload and all three storage nodes share 2 vCPUs,
-while in the network shape each side has its own. At think=0 that matters; by
-think >= 1s both sides idle between reasoning steps and it does not.
-
-What survives at think=0 is the weaker but sound statement that both legs
-committed the identical 69 transactions and the network leg took 4.6x, 2.3x and
-2.0x as long in elapsed time. That is a ratio of measured durations for
-identical work rather than a rate, and it should be read as an upper bound on
-transport cost, not an estimate of it.
-
-### 6.6 E2 in progress: a predicted crossover, recorded before the data
-
-E2 varies contention one factor at a time at think=1000ms, and is running on
-EC2 at one seed, which covers all 7 parameter points. 13 of 21 configurations
-are complete. The partial result below is reported as partial.
-
-| configuration | locking | occ | occ conflicts |
-|---|---|---|---|
-| agents=5 | 1.52 | **1.55** | 72 |
-| agents=20, keys=1 | **0.99** | 0.88 | 625 |
-| agents=20, hot_p=0 | **5.20** | 4.71 | 93 |
-
-At agents=5, OCC leads for the first time anywhere in this project. E1 held
-agents at 20 throughout, so it could not have seen this.
-
-**The prediction was recorded before the deciding data and the data falsified
-it.** It is left standing above, with the refutation below, because a
-prediction edited after the fact is worthless.
-
-The complete 7-point grid, one seed, EC2:
-
-| point | locking | occ | winner | occ conflicts |
-|---|---|---|---|---|
-| agents=5 | 1.52 | **1.55** | OCC | 72 |
-| agents=20, keys=1 | **0.99** | 0.88 | locking | 625 |
-| agents=20, keys=10, hot_p=0 | **5.20** | 4.71 | locking | 93 |
-| agents=20, keys=10, hot_p=0.5 | **1.61** | 1.47 | locking | 348 |
-| agents=20, keys=10, hot_p=0.9 | **1.10** | 0.95 | locking | 602 |
-| agents=20, keys=1000 | **1.95** | 1.55 | locking | 291 |
-| agents=50 | **1.72** | 1.64 | locking | 735 |
-
-The stated falsifier was OCC failing to lead at keys=1000. **It failed to
-lead**: locking 1.95 against OCC 1.55, a 20.5% margin, the second largest in
-the grid. Two further predictions also failed. Locking's margin at agents=50
-is 4.9%, the *smallest* rather than the largest. And keys=1000 recorded 291
-conflicts, not the fewest -- more than hot_p=0 (93) and four times agents=5
-(72).
-
-That last number explains the error, and the error was in the premise rather
-than the mechanism. **The hot set is not a set.** `pickKey`
+**The error was in the premise.** `pickKey`
 (`internal/workload/workload.go:307`) returns the single key `k0` with
-probability `hot_p`, else a uniform draw. At `hot_p=0.5` half of all accesses
-land on one key whatever `keys` is, so raising keys from 10 to 1000 dilutes
-only the uniform half -- and that half was never the bottleneck. The grid
-varies one factor at a time, so keys and hot_p never move together, and
-**keys=1000 is not a low-contention configuration**. Predicting it "should sit
-with agents=5" assumed a property it does not have.
+probability `hot_p`. At `hot_p=0.5` half of all accesses land on one key
+whatever `keys` is, so raising keys 100-fold dilutes only the uniform half --
+which was never the bottleneck. Because the grid varies one factor at a time,
+keys and hot_p never move together, and **keys=1000 is not a low-contention
+configuration**. So the crossover is withdrawn: agents=5 is a 2.0% margin at
+one seed, inside the seed band, with 5 agents barely contending for 2 vCPUs.
 
-So **the crossover is withdrawn.** By the reasoning recorded before the data,
-the surviving agents=5 result is better read as a concurrency artefact than a
-contention crossover -- 5 agents over 2 vCPUs barely contend for CPU either --
-and its margin is 2.0% at one seed, inside the +/-16% seed band of section 4.
-It is not evidence of anything.
+**Most throughput margins are inside the noise, including ones above.** E2's
+default point repeats an earlier run an hour apart on the same instances,
+measuring run-to-run variation directly: baseline +0.10%, locking -2.61%,
+**OCC +10.05%**. At one seed only keys=1000 and hot_p=0.9 clear OCC's own
+spread; the rest are directionally consistent and individually unresolved.
 
-**Most of the throughput margins are also inside the noise, including ones
-stated above.** E2's default point repeats `ec2net-think1000ms` an hour apart
-on the same instances, which measures run-to-run variation directly rather
-than seed variation: baseline +0.10%, locking -2.61%, **OCC +10.05%**. At one
-seed, therefore, only keys=1000 (25.8%) and hot_p=0.9 (15.8%) clear OCC's own
-run-to-run spread. The remaining five points are directionally consistent but
-individually unresolved, and the claim that locking leads "by 2.0% to 20.5%"
-should not be read as seven measurements. It is two measurements and five
-coin-flips pointing the same way.
-
-What does survive is structural rather than statistical, and needs no error
-bar because `max_commits` fixes the numerator:
+What survives needs no error bar, because `max_commits` fixes the numerator:
 
 | point | locking success | occ success | occ conflicts |
 |---|---|---|---|
 | agents=5 | 1.000 | 0.429 | 72 |
-| agents=20, hot_p=0 | 1.000 | 0.426 | 93 |
-| agents=20, keys=1000 | 1.000 | 0.192 | 291 |
-| agents=20, hot_p=0.5 | 1.000 | 0.165 | 348 |
+| hot_p=0 | 1.000 | 0.426 | 93 |
+| keys=1000 | 1.000 | 0.192 | 291 |
+| hot_p=0.5 (default) | 1.000 | 0.165 | 348 |
 | agents=50 | 1.000 | 0.119 | 735 |
-| agents=20, hot_p=0.9 | 1.000 | 0.103 | 602 |
-| agents=20, keys=1 | 1.000 | 0.099 | 625 |
+| hot_p=0.9 | 1.000 | 0.103 | 602 |
+| keys=1 | 1.000 | 0.099 | 625 |
 
 **Locking records exactly zero conflicts and exactly 1.000 commit success at
-all seven points.** It never discards work; it waits. OCC completes between
-9.9% and 42.9% of the attempts it starts, and the rest is reasoning thrown
-away. That is the cleanest single separation between the two strategies in
-this project, it is seed-independent, and it is the quantity the wasted-time
-metric of section 3 measures directly.
+all seven points.** It never discards work; it waits. OCC completes 9.9% to
+42.9% of the attempts it starts, and the remainder is reasoning thrown away.
+That is the cleanest separation between the strategies here, it is
+seed-independent, and it is what section 3's metric measures directly.
 
-It also confirms the premise error independently of throughput. If keys=1000
-were low-contention, OCC's success there would approach the 0.426 of
-`hot_p=0`. It is 0.192 -- nearer the 0.165 of the default point than to either
-genuinely low-contention case. Raising keys 100-fold barely moved OCC's
-success rate, because `k0` was always the bottleneck.
+It also confirms the premise error without reference to throughput: were
+keys=1000 low-contention, OCC's success there would approach hot_p=0's 0.426.
+It is 0.192, nearer the default's 0.165. Raising keys 100-fold barely moved it,
+because `k0` was always the bottleneck.
 
-Testing a crossover properly would need keys and hot_p lowered together, which
-E2's one-factor-at-a-time design cannot express. That is a limitation of the
-design, identified by its own failed prediction, and it is section 5's first
-entry for future work.
+**Limitation.** Testing a crossover properly needs keys and hot_p lowered
+together, which E2's one-factor-at-a-time design cannot express. That is a
+limitation of the design, identified by its own failed prediction.
 
 ## 7. Method notes
 

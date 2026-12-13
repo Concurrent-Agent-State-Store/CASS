@@ -1,0 +1,32 @@
+| config_id | strategy | checker | abandoned_pct | note |
+|---|---|---|---|---|
+| e1-think0ms-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-think0ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-think0ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-think100ms-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-think100ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-think100ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-think1000ms-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-think1000ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-think1000ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-think5000ms-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-think5000ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-think5000ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-think30000ms-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-think30000ms-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-think30000ms-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-llm-baseline-s1 | baseline | FAIL | 0.0 | seed=1 repeat=1 |
+| e1-llm-baseline-s2 | baseline | FAIL | 0.0 | seed=2 repeat=2 |
+| e1-llm-baseline-s3 | baseline | FAIL | 0.0 | seed=3 repeat=3 |
+| e1-think0ms-occ-s1 | occ | PASS | 0.0 | seed=1 repeat=1 |
+| e1-think0ms-occ-s2 | occ | PASS | 0.0 | seed=2 repeat=2 |
+| e1-think0ms-occ-s3 | occ | PASS | 0.0 | seed=3 repeat=3 |
+| e1-think100ms-occ-s1 | occ | PASS | 0.0 | seed=1 repeat=1 |
+| e1-think100ms-occ-s2 | occ | PASS | 0.0 | seed=2 repeat=2 |
+| e1-think100ms-occ-s3 | occ | PASS | 0.0 | seed=3 repeat=3 |
+| e1-think1000ms-occ-s1 | occ | PASS | 0.0 | seed=1 repeat=1 |
+| e1-think1000ms-occ-s2 | occ | PASS | 0.0 | seed=2 repeat=2 |
+| e1-think1000ms-occ-s3 | occ | PASS | 0.0 | seed=3 repeat=3 |
+| e1-think5000ms-occ-s1 | occ | PASS | 0.0 | seed=1 repeat=1 |
+| e1-think5000ms-occ-s2 | occ | PASS | 0.0 | seed=2 repeat=2 |
+| e1-think5000ms-occ-s3 | occ | PASS | 0.0 | seed=3 repeat=3 |

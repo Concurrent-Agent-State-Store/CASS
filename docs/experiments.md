@@ -148,7 +148,7 @@ Honest accounting of what is not yet measured:
   throughput comparison in section 6 is not yet closed.
 - ~~No wasted-time plot exists.~~ Fixed: `tools/plots` now reads `wastedMs`,
   emits `conflicts`, `wasted_s` and `wasted_per_commit_s` in
-  `aggregates.csv`, and writes `wasted.svg`. See 7.5 for two bugs this
+  `aggregates.csv`, and writes `wasted.svg`. See 7.7 for two bugs this
   surfaced.
 
 ## 6. EC2: does any of this depend on a real network?
@@ -230,25 +230,50 @@ The EC2 leg is currently the only source of collected `locking` data.
 lease across the reasoning step buys: no attempt is ever discarded, so there is
 nothing to waste. It also passes the linearizability checker everywhere.
 
-The result that matters is the direct comparison. At think >= 100ms, locking
-is not merely safer than OCC -- it is **faster**: 14.57 against 9.80 at 100ms,
-1.61 against 1.31 at 1s, 0.35 against 0.29 at 5s. The usual argument for
+The result that matters is the direct comparison, stated at the strength the
+data supports. Locking leads OCC at **all four** think values, but these are
+single-seed points and the per-point margins (roughly 20-50%) sit inside the
++/-23% seed band measured for OCC in section 4. The defensible claim is
+therefore the *direction* -- consistent across every think value tested -- and
+its mechanism, not the specific multiples. The usual argument for
 optimism is that conflicts are rare enough that avoiding lock overhead wins.
 Under this workload that argument fails, because retried attempts re-run the
 whole reasoning step, so OCC pays for contention in units of think time while
 locking pays for it in units of lease wait.
 
-Optimism does not win anywhere in this table, think=0 included, where locking
-leads 286.36 to 183.67. On this workload -- 20 agents over 10 keys with hot-key
+The mechanism is visible in the attempt counts rather than inferred from the
+throughputs: OCC's conflicts per transaction climb from 0.77 to 7.09 as think
+goes 0 to 5s, and its commit success rate falls from 56.6% to 12.4%, while
+locking holds zero conflicts and 100% success throughout. That is the claim the
+single-seed throughputs are consistent with, and it does not depend on them.
+
+Optimism does not lead anywhere in this table, think=0 included, where
+locking reads 286.36 against 183.67. On this workload -- 20 agents over 10 keys with hot-key
 probability 0.5 -- contention is high enough that OCC's retry cost exceeds
 locking's wait cost even with no reasoning to discard. A workload with low
 enough contention would reverse that; this one does not reach it, and the
 point of the sweep is that agent workloads concentrate on hot keys.
 
-One caveat: at think=5s, locking committed 68 rather than 69. Lease TTL is 5s
-against a 5s reasoning step, so this configuration sits exactly at the renewal
-boundary; see 7.2 for what happens past it. This is a single seed and should be
-confirmed.
+At think=5s, locking committed 68 rather than 69. That is **not** a lease
+effect, and the temptation to read it as one was checked and refuted. The
+event census for that run is `lease_acquired` 68, `commit_ok` 68, `txn_done`
+68, every result `committed`, and **no** `lease_expired`, `lease_lost`,
+renewal failure, abandonment or conflict event -- in that configuration or in
+any of the four. 68 is simply where the cutoff fell: the workload stops
+issuing new transactions at `max_commits`, and the agents already mid-
+transaction finish, giving 50 + 18 at think=5s and 50 + 19 at think=1s. The
+gap between the 50th and 51st commit is exactly 5.00s at think=5s and exactly
+1.00s at think=1s -- one think period, the signature of serialized handoff
+under the lock -- and the post-cutoff tail runs 85.1s over those 18 commits.
+All 20 agents committed at least once. A one-agent difference in who held a
+transaction when the counter hit 50 is the entire explanation.
+
+The same run is, instead, the project's first real-network evidence that lease
+renewal is robust: **86,547 renewals, zero failures**, every one crossing the
+0.16 ms VPC round trip. TTL 5s against a 5s reasoning step is where a marginal
+renewal path would show itself, and it is clean. The margin is not close --
+0.085 ms of added wire against a 5,000 ms TTL is four orders of magnitude from
+mattering.
 
 ## 7. Notes on method
 
@@ -337,7 +362,7 @@ reporting. The in-flight run's `history-*.jsonl` grows on every commit, so
 requiring both the log and that file to be frozen distinguishes a wedged run
 from a slow one at any configuration length.
 
-### 7.5 Two bugs the wasted-time plot surfaced
+### 7.7 Two bugs the wasted-time plot surfaced
 
 Adding `wastedMs` to `tools/plots` exposed two defects in the existing
 aggregation, both of which silently produced plausible-looking numbers.

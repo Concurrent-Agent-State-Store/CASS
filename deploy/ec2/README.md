@@ -172,6 +172,19 @@ Two things in there are not obvious and were both found the hard way:
   `bash` for the shell. It would kill an unrelated process called `storage` on
   that host, which is acceptable on an instance dedicated to being one.
 
+  This one is worth stating as a rule rather than a bug, because it bit this
+  project three times in one afternoon, in three different scripts, for one
+  reason: **a `-f` pattern matches the command line of any shell that carries
+  the pattern, including the one running the `pkill`/`pgrep` itself.** It
+  appeared as a `pkill` that killed its own ssh session (here), a `pkill`
+  cleanup that killed the next config's cluster as collateral
+  (`scripts/experiments`, locally), and a `pgrep -f 'experiments/sweep\.sh'`
+  that counted three sweeps where one was running, because ssh command lines
+  carried the path. Match on the executable name with `-x` where you can. Where
+  you cannot — waiting for a sweep to end, for instance — do not match
+  processes at all: `watch.sh` and the chained sweeps wait for `sweep.sh`'s own
+  `sweep complete:` line in the log, which no pattern can forge.
+
 ### The runtime shard map
 
 `config/shards.ec2.json` ships placeholder hostnames
@@ -181,6 +194,25 @@ different private IPs every session, so `provision.sh` generates
 committed map. Node ids and `vnodes` match the other maps exactly — which is
 all `config/shards_test.go` compares — so key ownership is identical and the
 test keeps passing.
+
+## Findings that came out of running it
+
+Recorded here because they are properties of the system rather than of the
+deployment, and the report wants them.
+
+- **Retry amplification dominates wall clock and abandonment at high think
+  times, not the concurrency control.** Under OCC every retry re-runs the
+  whole think step, so a conflict at think 5 s costs another 5 s before the
+  next commit attempt. `ec2net-think5000ms-occ-s1` was by a wide margin the
+  slowest config in the sweep for this reason, and locally
+  `e1-think30000ms-occ-s3` abandoned 21.7% of its transactions because the
+  drain at the cutoff was shorter than one think-conflict-rethink-commit
+  cycle. The practical consequence: when a long-think OCC config shows
+  unexpected abandonment, suspect the drain before suspecting the store.
+- **A drain of `2 * think + 10s` is not enough for OCC at long think times.**
+  It covers one think plus a commit, but the in-flight tail at the cutoff is a
+  think, a conflict, a re-think and a commit. This is why the EC2 legs keep
+  the longer `max(60s, 5 * think * agents)` drain (see Known confounds).
 
 ## Changes to the harness
 

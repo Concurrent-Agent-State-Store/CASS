@@ -73,9 +73,11 @@ Those numbers rest on very short measurement windows:
 | locking think 0 | 0.088 s | 0.198 s | 69 |
 | occ think 0 | 0.151 s | 0.309 s | 69 |
 
-History timestamps are whole milliseconds, so a 20 ms window carries about ±5%
-of quantization before anything else, and the window edges are themselves
-coarse. This is exactly the limitation `docs/plan-12-experiments.md` raises in
+History timestamps are whole milliseconds, so baseline's loopback rate rests
+on a **24-tick window**: roughly 2,900 commits/s is not a noisy measurement but
+one below the harness's resolution, and the window edges are themselves coarse.
+`tools/plots` excludes these points rather than reporting them, which is the
+better choice; `docs/experiments.md` states the exclusion instead of a ratio. This is exactly the limitation `docs/plan-12-experiments.md` raises in
 critique point 1, whose fix — take latency from the nodes' own histogram —
 this harness does not implement, as it saves no `metrics-node-N.txt`.
 
@@ -111,6 +113,35 @@ climb 0.48 → 7.87 as think goes 0 → 5000 ms, and commit success falls 67.6% 
 | 100 ms | 1.52x | 1.58x |
 | 1000 ms | 1.29x | 1.26x |
 | 5000 ms | 1.14x | 1.26x |
+
+### Two tools, one dataset: the ratios above depend on the warm-up trim
+
+`docs/experiments.md` reports this comparison from `tools/plots` and gets
+different magnitudes: 1.40x / 1.27x / 1.17x on loopback and 1.49x / 1.23x /
+1.21x on the network, at think 100 / 1000 / 5000 ms. Both tools are right.
+The difference is entirely the measurement window:
+
+| think | loopback, 10% trim | loopback, no trim | network, 10% trim | network, no trim |
+|---|---|---|---|---|
+| 0 ms | 2.51x | 1.72x | 1.94x | 1.56x |
+| 100 ms | 1.52x | **1.40x** | 1.58x | **1.49x** |
+| 1000 ms | 1.29x | **1.27x** | 1.26x | **1.23x** |
+| 5000 ms | 1.14x | **1.17x** | 1.26x | **1.21x** |
+
+Recomputing with the trim removed reproduces `tools/plots` **exactly** at all
+six measurable points. The table at the top of this section uses
+`compare.py`'s 10% warm-up trim, which `docs/plan-12-experiments.md` specifies;
+`tools/plots` measures first event to last commit. Two independent
+implementations agreeing to the digit once the window is matched is good
+evidence that neither has a bug.
+
+Which to prefer: **the no-trim figures are the more conservative ones.**
+Dropping the first 10% removes the warm-up, where completions are sparse, so
+it raises measured throughput — and it raises it most where the window is
+shortest, which is exactly where the data deserves least trust (2.51x against
+1.72x at think = 0). The trim is doing most of its work where it can be least
+justified. The direction claim is unaffected: locking leads under both
+definitions at every think value in both shapes.
 
 Optimism does not win anywhere measured. Eight independent config pairs all
 point the same way, which is worth more than any single ratio: individual

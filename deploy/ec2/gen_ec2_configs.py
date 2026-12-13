@@ -54,6 +54,8 @@ def main():
                     help="comma-separated think times in ms")
     ap.add_argument("--seeds", default="1", help="comma-separated seeds")
     ap.add_argument("--strategies", default="baseline,occ,locking")
+    ap.add_argument("--kind", choices=("e1", "e2"), default="e1",
+                    help="e1 varies think time; e2 varies contention one factor at a time")
     args = ap.parse_args()
 
     gen = load_gen()
@@ -62,6 +64,41 @@ def main():
     strategies = [s for s in args.strategies.split(",") if s != ""]
 
     cfgs = []
+    if args.kind == "e2":
+        # E2's grid, taken from gen_configs.py rather than restated: the
+        # default point plus one factor varied at a time, with the default
+        # deduplicated across the three sub-sweeps. That is 7 parameter
+        # points, so 21 configs at one seed per point and 3 strategies.
+        d = gen.E2_DEFAULT
+        tuples = {(d["agents"], d["keys"], d["hot_p"], d["think_ms"])}
+        for a in gen.E2_AGENTS:
+            tuples.add((a, d["keys"], d["hot_p"], d["think_ms"]))
+        for k in gen.E2_KEYS:
+            tuples.add((d["agents"], k, d["hot_p"], d["think_ms"]))
+        for hp in gen.E2_HOT_P:
+            tuples.add((d["agents"], d["keys"], hp, d["think_ms"]))
+        for (a, k, hp, t) in sorted(tuples):
+            for strategy in strategies:
+                for seed in seeds:
+                    cid = (f"{args.experiment}-a{a}-k{k}-h{int(hp*100)}-t{t}"
+                           f"-{strategy}-s{seed}")
+                    cfgs.append(gen.mk_config(
+                        experiment=args.experiment, config_id=cid,
+                        strategy=strategy, agents=a, keys=k, hot_p=hp,
+                        think_ms=t, seed=seed, repeat=seed,
+                    ))
+        with open(args.out, "w") as f:
+            json.dump(cfgs, f, indent=2)
+            f.write("\n")
+        print(f"wrote {len(cfgs)} configs to {args.out} "
+              f"({len(tuples)} parameter points x {len(strategies)} strategies "
+              f"x {len(seeds)} seed(s))")
+        for c in cfgs:
+            print(f"  {c['id']}  agents={c['agents']} keys={c['keys']} "
+                  f"hot_p={c['hot_p']} think={c['think_ms']}ms "
+                  f"txn_timeout={c['txn_timeout_ms']}ms drain={c['drain_ms']}ms")
+        return 0
+
     for strategy in strategies:
         for think_ms in thinks:
             for seed in seeds:

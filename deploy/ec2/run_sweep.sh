@@ -45,11 +45,14 @@ COMMITS=${COMMITS_OVERRIDE:-50}
 SHUTDOWN_AFTER=${SHUTDOWN_AFTER:-0}
 THINK=${CASS_THINK:-0,100,1000,5000}
 SEEDS=${CASS_SEEDS:-1}
+# e1 varies think time; e2 varies contention one factor at a time (21 configs
+# at one seed: 7 parameter points x 3 strategies).
+KIND=${CASS_KIND:-e1}
 
-say "generating configs for $EXPERIMENT (think $THINK, seeds $SEEDS)"
+say "generating $KIND configs for $EXPERIMENT (think $THINK, seeds $SEEDS)"
 CFG=/tmp/$EXPERIMENT.json
-python3 -I "$HERE/gen_ec2_configs.py" --experiment "$EXPERIMENT" --out "$CFG" \
-  --think "$THINK" --seeds "$SEEDS"
+python3 -I "$HERE/gen_ec2_configs.py" --kind "$KIND" --experiment "$EXPERIMENT" \
+  --out "$CFG" --think "$THINK" --seeds "$SEEDS"
 scp_to "$CFG" ec2-user@"$WORK_IP":/home/ec2-user/cass/scripts/experiments/"$EXPERIMENT".json
 scp_to "$HERE/lib_ec2.sh" ec2-user@"$WORK_IP":/home/ec2-user/cass/deploy/ec2/lib_ec2.sh
 

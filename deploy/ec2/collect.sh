@@ -23,7 +23,9 @@ REMOTE_RESULTS=/home/ec2-user/cass/results/experiments
 REMOTE_DONE=$(ssh_to "$WORK_IP" "find $REMOTE_RESULTS -name DONE 2>/dev/null | wc -l" | tr -d '[:space:]')
 say "instance has ${REMOTE_DONE:-0} DONE markers; copying to $DEST"
 
-rsync -az --info=stats1 \
+# No --info=stats1: macOS ships rsync 2.6.9, which does not have it, and the
+# flag turned every collect into an immediate usage error.
+rsync -az \
   -e "ssh -i $KEY_FILE -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \
   ec2-user@"$WORK_IP":"$REMOTE_RESULTS"/ "$DEST"/
 RSYNC_RC=$?

@@ -68,28 +68,50 @@ else
 fi
 
 LOG=/home/ec2-user/sweep-$EXPERIMENT.log
-# Build the remote command. BIN is set so lib.sh reuses the binaries
-# provision.sh built; sweep.sh rebuilds into it anyway, which is cheap and
-# keeps the measured binaries the instance's own.
-REMOTE_CMD="export PATH=\$PATH:/usr/local/go/bin; \
-  cd /home/ec2-user/cass && \
-  CASS_INSTANCE_TYPE=$INSTANCE_TYPE \
-  COMMITS_OVERRIDE=$COMMITS \
-  BIN=/home/ec2-user/bin \
-  $ENVS \
-  bash scripts/experiments/sweep.sh scripts/experiments/$EXPERIMENT.json $* \
-  >$LOG 2>&1; \
-  echo \"SWEEP_EXIT=\$? at \$(date -u +%FT%TZ)\" >>$LOG"
-if [[ $SHUTDOWN_AFTER -eq 1 ]]; then
-  # shutdown-behavior is terminate, so this deletes the instance. Results have
-  # to be off the box before it fires, so collect.sh runs first.
-  REMOTE_CMD="$REMOTE_CMD; echo 'shutting down (instance-initiated terminate)' >>$LOG; sudo shutdown -h now"
-fi
+RUNNER=/home/ec2-user/run-$EXPERIMENT.sh
 
-say "starting sweep '$EXPERIMENT' shape=$SHAPE on $WORK_IP (tmux session cass)"
-ssh_to "$WORK_IP" "tmux kill-session -t cass 2>/dev/null; \
-  tmux new-session -d -s cass \"$REMOTE_CMD\"; sleep 2; tmux ls"
-say "log: $LOG on the instance"
+# The sweep is launched from a script file, not from a command string passed
+# to tmux. `tmux new-session -d -s cass "<long quoted command>"` silently
+# started nothing here and left no session: the launching ssh still succeeded,
+# so it looked exactly like a sweep in flight that was never running. A script
+# file also removes three levels of shell quoting from the environment list.
+cat >/tmp/$EXPERIMENT-runner.sh <<RUNNER_EOF
+#!/usr/bin/env bash
+export PATH=\$PATH:/usr/local/go/bin
+cd /home/ec2-user/cass || exit 2
+export CASS_INSTANCE_TYPE=$INSTANCE_TYPE
+export COMMITS_OVERRIDE=$COMMITS
+export BIN=/home/ec2-user/bin
+$(for kv in $ENVS; do echo "export $kv"; done)
+bash scripts/experiments/sweep.sh scripts/experiments/$EXPERIMENT.json $*
+echo "SWEEP_EXIT=\$? at \$(date -u +%FT%TZ)"
+RUNNER_EOF
+if [[ $SHUTDOWN_AFTER -eq 1 ]]; then
+  # Opt-in only, and dangerous: the root volume has DeleteOnTermination, so
+  # this deletes the results unless collect.sh has already run and verified.
+  echo 'echo "shutting down (instance-initiated terminate)"; sudo shutdown -h now' \
+    >>/tmp/$EXPERIMENT-runner.sh
+fi
+scp_to /tmp/$EXPERIMENT-runner.sh ec2-user@"$WORK_IP":"$RUNNER" >/dev/null
+
+say "starting sweep '$EXPERIMENT' shape=$SHAPE on $WORK_IP"
+ssh_to "$WORK_IP" "rm -f '$LOG'; setsid nohup bash '$RUNNER' >'$LOG' 2>&1 </dev/null & echo launched" >/dev/null
+
+# Verify it is genuinely running before returning. A launch that silently did
+# nothing is the failure this whole section exists to prevent, so it is an
+# error here rather than a sweep someone waits on for an hour.
+ok=0
+for _ in $(seq 30); do
+  sleep 2
+  if ssh_to "$WORK_IP" "test -s '$LOG'" 2>/dev/null; then ok=1; break; fi
+done
+if [[ $ok -eq 0 ]]; then
+  echo "ERROR: $LOG never appeared; the sweep did not start." >&2
+  ssh_to "$WORK_IP" "ls -la '$RUNNER'; bash -n '$RUNNER' && echo 'runner syntax ok'" >&2 2>&1 || true
+  exit 1
+fi
+say "sweep is running; log $LOG"
+ssh_to "$WORK_IP" "head -3 '$LOG'" | sed 's/^/    /'
 say "follow it with: deploy/ec2/watch.sh"
 [[ $SHUTDOWN_AFTER -eq 1 ]] &&
   say "NOTE: the instance will terminate itself when this sweep ends. Run collect.sh before then."

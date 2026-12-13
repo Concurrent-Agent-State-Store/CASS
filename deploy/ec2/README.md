@@ -56,6 +56,13 @@ known confound, stated below.
   same-AZ hop a sane production deployment would have, not a cross-region one.
   Cross-AZ or cross-region latency would be larger; this is the optimistic end
   of "real network".
+- **Drain.** Both EC2 legs carry the pre-`16d6137` drain
+  (`max(60s, 5 * think * agents)`: 100 s at think 1 s, 500 s at think 5 s)
+  rather than the later `max(60s, 2 * think + 10s)`. The two legs are
+  compared against each other, so the drain must be identical in both; it was
+  not changed mid-experiment. It costs wall clock rather than accuracy, since
+  the metrics window ends at the last `txn_done`. A local sweep generated
+  after `16d6137` has a different drain from these runs.
 - **One seed per point** on EC2 (`--seeds 1` by default). The local sweep
   carries three seeds for the spread; the EC2 runs exist to size the transport
   effect, not to re-establish the statistics.
@@ -132,12 +139,14 @@ rewritten; private IPs usually survive.
 | `up.sh` | key pair, security group, instances, `hosts.env`. Idempotent |
 | `provision.sh` | copy the tree, build natively, generate the runtime shard map |
 | `lib_ec2.sh` | the remote-cluster primitives; shadows `scripts/faults/lib.sh` |
+| `node-ctl.sh` | start/stop/status for the nodes, run on the storage host |
 | `gen_ec2_configs.py` | the reduced EC2 config list, from `gen_configs.py` |
 | `run_sweep.sh` | start a sweep in tmux on the workload instance |
 | `watch.sh` | follow the remote log; stall and lost-credentials detection |
 | `collect.sh` | copy results back to `results/ec2/` |
 | `ssh.sh` | `deploy/ec2/ssh.sh [work\|store]` |
 | `down.sh` | terminate everything, then account for it |
+| `compare.py` | two results trees side by side: throughput, conflict rate, delta |
 
 `hosts.env` and `cass-sweep-key.pem` are generated and git-ignored.
 

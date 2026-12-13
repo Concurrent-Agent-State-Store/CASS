@@ -12,6 +12,17 @@ Config shape comes from scripts/experiments/gen_configs.py, imported rather
 than copied, so an EC2 config and a local one differ only in which points are
 covered and never in how a point is defined.
 
+Drain: both EC2 legs were generated before 16d6137 ("Size drain to the
+in-flight work, not to the txn timeout") landed, so they carry the older
+drain = txn_timeout = max(60s, 5 * think * agents), which is 100 s at think
+1 s and 500 s at think 5 s. That is deliberately left alone rather than
+fixed mid-experiment: the loopback and network legs are compared against
+each other, so the drain has to be IDENTICAL in both or it becomes a
+confound, and the second leg was generated after the first had already run.
+Drain affects wall clock much more than the measured numbers, because the
+metrics window ends at the last txn_done. Anyone comparing these EC2 runs
+against a local sweep generated after 16d6137 should know the drains differ.
+
 Usage:
   gen_ec2_configs.py --experiment ec2net  --out /path/ec2net.json
   gen_ec2_configs.py --experiment ec2loop --out /path/ec2loop.json --think 0,100,1000,5000

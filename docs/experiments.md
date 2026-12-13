@@ -370,11 +370,36 @@ bound on an in-flight transaction's remaining life. A shorter drain lets the
 drain timer hard-cancel transactions that were still progressing, and those
 are emitted as `txn_abandoned` with no reason, indistinguishable from genuine
 timeouts. One configuration reported 21.7% abandonment purely from this
-before it was reverted. The invariant `drain == txn_timeout` is asserted in
+before it was reverted; see below for the measurement that confirms it. The invariant `drain == txn_timeout` is asserted in
 `cmd/workload/main_test.go`.
 
 Turnaround was instead reduced by capping `--txn-timeout` itself at 1000s,
 which leaves the invariant intact.
+
+**The invariant was then verified empirically, by accident.** `sweep.sh:217`
+moves a run aside as `<config>-invalid-<timestamp>` before retrying it rather
+than deleting it, so both attempts survived: one under the broken 70s drain
+and one under the restored `drain = txn_timeout`. Abandonment reason does not
+separate them -- a drain cancel and a genuine timeout both arrive through the
+same `ctx.Err() != nil` path and both record a nil reason, which is precisely
+why the bug was invisible. Transaction *lifetime* does separate them:
+
+| run | drain | txn_timeout | abandoned | lifetimes |
+|---|---|---|---|---|
+| occ-s1 | 1000s | 1000s | 5 (7.25%) | 1000, 1000, 1000, 1000, 1000 |
+| occ-s3 | 70s | 3000s | 15 (21.74%) | 680 x10, 650, 620, 200, 140, 107 |
+
+Under the correct drain, every abandoned transaction lived **exactly** its
+1000s timeout: these expired naturally, having lost roughly 33 consecutive
+conflict races at a 30s think. Under the broken drain, none came close to its
+3000s timeout and ten were cut at exactly 680s together -- the signature of a
+single `agentCancel()` felling everything in flight at once.
+
+So the 21.74% was an artefact of the short drain and the 7.25% is a real
+result: **at think=30s under OCC, about 7% of transactions never commit inside
+a 1000s budget.** That is retry amplification at its limit, and it is the
+natural quantitative companion to the lease-ceiling prediction in 7.2 -- OCC
+degrades steeply at long think, where locking is predicted to stop entirely.
 
 ### 7.4 Transaction timeouts release their resources
 

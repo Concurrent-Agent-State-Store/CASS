@@ -129,7 +129,26 @@ The difference is entirely the measurement window:
 | 5000 ms | 1.14x | **1.17x** | 1.26x | **1.21x** |
 
 Recomputing with the trim removed reproduces `tools/plots` **exactly** at all
-six measurable points. The table at the top of this section uses
+six measurable points.
+
+That exact agreement turned out to be misleading, and the reason is the most
+transferable thing this comparison produced. `tools/plots` was applying the
+trim to the numerator but not to the window: it counted 0.9n commits and
+divided by the span from the run's first event to its last commit, so every
+absolute rate it reported was low by about the trim fraction (fixed in
+`b720cb1`). A constant factor like that **cancels in a ratio and survives in a
+rate**. So two independent tools agreed to the digit on every comparative
+claim while disagreeing about the numbers underneath, and the agreement read
+as evidence of correctness when it was nothing of the kind.
+
+`compare.py` does not share that fault — its numerator and window both start
+at the same boundary, so there is no constant factor to cancel — and this was
+checked rather than assumed. Recomputing the ratios three ways (window from
+the trim point, from the first counted commit, and as commits-minus-one over
+the span between first and last counted commit) changes them by at most 0.01x
+at every measurable point, because the lead-in gap between the trim point and
+the first counted commit is 12-2502 ms against windows of 4-175 s. The
+absolute rates in this file are therefore sound to within about 2%. The table at the top of this section uses
 `compare.py`'s 10% warm-up trim, which `docs/plan-12-experiments.md` specifies;
 `tools/plots` measures first event to last commit. Two independent
 implementations agreeing to the digit once the window is matched is good

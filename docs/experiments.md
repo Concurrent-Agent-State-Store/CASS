@@ -67,21 +67,22 @@ attempt-level events; `w/commit` is wasted seconds per successful commit.
 
 | think | strategy | n | conflicts | wasted_s | w/commit_s | tput/s | min-max |
 |---|---|---|---|---|---|---|---|
-| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 270.61 | 262.5-281.3 |
-| 0 | occ | 3 | 69 | 0.0 | 0.00 | 100.07 | 78.1-126.3 |
-| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 175.69 | 171.2-184.2 |
-| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 10.25 | 8.5-11.3 |
-| llm | baseline | 3 | 0 | 0.0 | 0.00 | 105.23 | 100.2-110.5 |
-| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 20.54 | 20.4-20.7 |
-| 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.42 | 1.37-1.48 |
+| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 267.88 | 262.5-277.5 |
+| 0 | occ | 3 | 69 | 0.0 | 0.00 | 99.75 | 77.7-126.3 |
+| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 174.10 | 169.4-183.1 |
+| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 10.12 | 8.5-11.1 |
+| llm | baseline | 3 | 0 | 0.0 | 0.00 | 104.18 | 99.7-109.8 |
+| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 20.52 | 20.4-20.7 |
+| 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.40 | 1.37-1.45 |
 | 5s | baseline | 3 | 0 | 0.0 | 0.00 | 4.18 | 4.17-4.18 |
-| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.29 | 0.26-0.32 |
+| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.29 | 0.25-0.31 |
 | 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.70 | 0.70-0.70 |
 
 All figures are produced by `tools/plots` over the results tree, so they are
 reproducible from the committed data: `plots -results results/experiments/e1`.
 Throughput counts commits after a 10% warm-up trim, over the window those
-kept commits occupy (first kept commit to last commit). Measuring the trimmed
+kept commits occupy, anchored at the last dropped commit so that every
+counted commit completes inside it. Measuring the trimmed
 count against the untrimmed window understates the rate by about the trim
 fraction; see 7.7.
 
@@ -103,7 +104,7 @@ discard. This is the control that isolates the mechanism -- the cost is not
 conflict itself, it is conflict multiplied by the value of what was in flight.
 
 **What baseline buys and what it costs.** `baseline` records zero conflicts
-and zero wasted time at every think time, and is 2.7x to 17.1x faster than
+and zero wasted time at every think time, and is 2.7x to 17.2x faster than
 OCC. It is also wrong: across every run recorded in this project's sweep logs
 the linearizability checker reports FAIL on all 38 baseline runs and PASS on
 all 30 OCC runs, with no exception in either direction. In the currently
@@ -128,7 +129,7 @@ depends on how conflicts happen to interleave, and baseline has none. The
 worst case is 23% at think=0, where runs are short and scheduling noise
 dominates.
 
-Effect sizes between strategies are 2.7x to 17.1x, so three seeds separate
+Effect sizes between strategies are 2.7x to 17.2x, so three seeds separate
 the strategies comfortably. They are not sufficient to resolve differences
 below roughly 25% at think=0, nor below about 10% for OCC generally.
 
@@ -465,6 +466,11 @@ A related trap, from the same root as 6.5: the 100ms window floor introduced
 above excluded a run whose window was exactly 100ms. On data quantized to
 whole milliseconds, a threshold expressed in the quantum's own units will
 eventually land on the boundary.
+
+**N commits span N-1 intervals.** Anchoring the window at the first kept
+commit counts N completions across N-1 gaps, overstating the rate by N/(N-1)
+-- about 1.6% at 62 kept commits. The window now anchors one commit earlier,
+at the last dropped commit, so every counted commit completes inside it.
 
 These are worth recording because none produced an error or an obviously
 wrong figure. The first returned a clean zero, which reads as "no throughput"

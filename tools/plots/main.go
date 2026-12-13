@@ -271,9 +271,14 @@ func clientThroughput(path string) (clientResult, error) {
 	// about the trim fraction. Measure from the first KEPT commit instead.
 	// (The trim cancels in a locking/OCC ratio, which is why two tools agreed
 	// on ratios while disagreeing on absolute rates.)
+	// Start the window at the last DROPPED commit, not the first kept one.
+	// Counting N commits over the span between the first and last of them
+	// measures N completions across N-1 intervals, overstating the rate by
+	// N/(N-1) -- about 1.6% at 62 kept commits. Anchoring one commit earlier
+	// means every counted commit completes inside the window.
 	windowStart := firstTS
-	if drop > 0 && drop < len(commitTS) {
-		windowStart = commitTS[drop]
+	if drop > 0 && drop <= len(commitTS) {
+		windowStart = commitTS[drop-1]
 	}
 	return clientResult{
 		committed: keptCommits, windowMs: lastCommitTS - windowStart,

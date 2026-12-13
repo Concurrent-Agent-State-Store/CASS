@@ -1,0 +1,12 @@
+{"key":"k6","value":"1","version":1,"requestId":"06fac650-t9-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"1","version":1,"requestId":"06fac650-t4-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"2","version":2,"requestId":"06fac650-t7-a2-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"2","version":2,"requestId":"06fac650-t6-a2-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"3","version":3,"requestId":"06fac650-t16-a3-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"1","version":1,"requestId":"06fac650-t35-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"3","version":3,"requestId":"06fac650-t38-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"2","version":2,"requestId":"06fac650-t43-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"4","version":4,"requestId":"06fac650-t50-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"4","version":4,"requestId":"06fac650-t56-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"3","version":3,"requestId":"06fac650-t66-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k5","value":"1","version":1,"requestId":"06fac650-t69-a1-c","result":"committed","fencingGeneration":null}

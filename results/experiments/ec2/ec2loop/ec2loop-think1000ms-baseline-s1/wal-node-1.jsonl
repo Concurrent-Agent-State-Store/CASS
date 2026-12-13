@@ -1,0 +1,10 @@
+{"key":"k6","value":"1","version":1,"requestId":"91cf2000-t1-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"1","version":2,"requestId":"91cf2000-t13-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"1","version":1,"requestId":"91cf2000-t5-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k2","value":"1","version":2,"requestId":"91cf2000-t7-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"1","version":3,"requestId":"91cf2000-t8-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"1","version":1,"requestId":"91cf2000-t21-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"2","version":2,"requestId":"91cf2000-t54-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"2","version":4,"requestId":"91cf2000-t58-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k6","value":"2","version":5,"requestId":"91cf2000-t56-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k7","value":"3","version":3,"requestId":"91cf2000-t68-a1-c","result":"committed","fencingGeneration":null}

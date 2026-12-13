@@ -1,0 +1,26 @@
+{"time":"2026-12-13T21:26:10.237602811Z","level":"WARN","msg":"empty data-dir, starting fresh","nodeId":"node-3","dir":"/tmp/tmp.zzBJXes4wI/data-3"}
+{"time":"2026-12-13T21:26:10.237764012Z","level":"INFO","msg":"wal open","nodeId":"node-3","dir":"/tmp/tmp.zzBJXes4wI/data-3","epoch":1,"records":0}
+{"time":"2026-12-13T21:26:10.238393662Z","level":"INFO","msg":"starting","nodeId":"node-3","strategy":"baseline","addr":":8083","epoch":1}
+{"time":"2026-12-13T21:26:10.253442976Z","level":"INFO","msg":"request","nodeId":"node-3","op":"healthz","key":"","result":"ok","status":200,"requestId":"","latencyMs":0.038}
+{"time":"2026-12-13T21:26:10.258182493Z","level":"INFO","msg":"request","nodeId":"node-3","op":"healthz","key":"","result":"ok","status":200,"requestId":"","latencyMs":0.02}
+{"time":"2026-12-13T21:26:10.262522107Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.077,"version":0}
+{"time":"2026-12-13T21:26:10.263313655Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t10-a1-c","latencyMs":0.167,"version":1}
+{"time":"2026-12-13T21:26:10.26773352Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.023,"version":1}
+{"time":"2026-12-13T21:26:10.267806852Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k9","result":"ok","status":200,"requestId":"","latencyMs":0.006,"version":0}
+{"time":"2026-12-13T21:26:10.270300277Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k9","result":"committed","status":200,"requestId":"d2fdf108-t23-a1-c","latencyMs":0.058,"version":1}
+{"time":"2026-12-13T21:26:10.271215978Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t35-a1-c","latencyMs":0.051,"version":2}
+{"time":"2026-12-13T21:26:10.272017124Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.008,"version":2}
+{"time":"2026-12-13T21:26:10.273718169Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t43-a1-c","latencyMs":0.069,"version":3}
+{"time":"2026-12-13T21:26:10.273794043Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.005,"version":3}
+{"time":"2026-12-13T21:26:10.274023774Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t48-a1-c","latencyMs":0.031,"version":4}
+{"time":"2026-12-13T21:26:10.275586525Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.007,"version":4}
+{"time":"2026-12-13T21:26:10.277388934Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t57-a1-c","latencyMs":0.037,"version":5}
+{"time":"2026-12-13T21:26:10.277464171Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.014,"version":5}
+{"time":"2026-12-13T21:26:10.280238769Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.008,"version":5}
+{"time":"2026-12-13T21:26:10.280315948Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t59-a1-c","latencyMs":0.046,"version":6}
+{"time":"2026-12-13T21:26:10.280733188Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.008,"version":6}
+{"time":"2026-12-13T21:26:10.281437168Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t68-a1-c","latencyMs":0.058,"version":7}
+{"time":"2026-12-13T21:26:10.281738077Z","level":"INFO","msg":"request","nodeId":"node-3","op":"put","key":"k3","result":"committed","status":200,"requestId":"d2fdf108-t67-a1-c","latencyMs":0.176,"version":8}
+{"time":"2026-12-13T21:26:10.283455685Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k3","result":"ok","status":200,"requestId":"","latencyMs":0.016,"version":8}
+{"time":"2026-12-13T21:26:10.284650748Z","level":"INFO","msg":"request","nodeId":"node-3","op":"get","key":"k9","result":"ok","status":200,"requestId":"","latencyMs":0.008,"version":1}
+{"time":"2026-12-13T21:26:10.286629662Z","level":"INFO","msg":"shutting down","nodeId":"node-3","signal":"terminated"}

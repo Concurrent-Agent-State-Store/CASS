@@ -1,0 +1,6 @@
+{"key":"k3","value":"1","version":1,"requestId":"91cf2000-t4-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"2","version":2,"requestId":"91cf2000-t24-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k9","value":"1","version":1,"requestId":"91cf2000-t32-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"3","version":3,"requestId":"91cf2000-t45-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"3","version":4,"requestId":"91cf2000-t50-a1-c","result":"committed","fencingGeneration":null}
+{"key":"k3","value":"3","version":5,"requestId":"91cf2000-t61-a1-c","result":"committed","fencingGeneration":null}

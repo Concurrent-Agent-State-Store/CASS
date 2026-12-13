@@ -376,13 +376,14 @@ conflicts, not the fewest -- more than hot_p=0 (93) and four times agents=5
 (72).
 
 That last number explains the error, and the error was in the premise rather
-than the mechanism. **keys=1000 is not a low-contention configuration.**
-`hot_p=0.5` sends half of all accesses to the hot set whatever the key count
-is, so raising keys from 10 to 1000 dilutes only the cold half. The grid
-varies one factor at a time, which means keys and hot_p were never varied
-together, and no configuration in E2 is genuinely low-contention except
-agents=5. Predicting that keys=1000 "should sit with agents=5" assumed a
-property the configuration does not have.
+than the mechanism. **The hot set is not a set.** `pickKey`
+(`internal/workload/workload.go:307`) returns the single key `k0` with
+probability `hot_p`, else a uniform draw. At `hot_p=0.5` half of all accesses
+land on one key whatever `keys` is, so raising keys from 10 to 1000 dilutes
+only the uniform half -- and that half was never the bottleneck. The grid
+varies one factor at a time, so keys and hot_p never move together, and
+**keys=1000 is not a low-contention configuration**. Predicting it "should sit
+with agents=5" assumed a property it does not have.
 
 So **the crossover is withdrawn.** By the reasoning recorded before the data,
 the surviving agents=5 result is better read as a concurrency artefact than a
@@ -390,12 +391,41 @@ contention crossover -- 5 agents over 2 vCPUs barely contend for CPU either --
 and its margin is 2.0% at one seed, inside the +/-16% seed band of section 4.
 It is not evidence of anything.
 
-What survives is weaker and better supported: **locking leads OCC at every
-measurable point of the contention grid**, by 2.0% to 20.5%, and OCC's
-conflict count rises monotonically with contention (72 at agents=5 to 735 at
-agents=50) exactly as the mechanism in 6.3 describes. The mechanism explains
-the cost; it does not predict a reversal anywhere this project measured, and
-the attempt to find one failed.
+**Most of the throughput margins are also inside the noise, including ones
+stated above.** E2's default point repeats `ec2net-think1000ms` an hour apart
+on the same instances, which measures run-to-run variation directly rather
+than seed variation: baseline +0.10%, locking -2.61%, **OCC +10.05%**. At one
+seed, therefore, only keys=1000 (25.8%) and hot_p=0.9 (15.8%) clear OCC's own
+run-to-run spread. The remaining five points are directionally consistent but
+individually unresolved, and the claim that locking leads "by 2.0% to 20.5%"
+should not be read as seven measurements. It is two measurements and five
+coin-flips pointing the same way.
+
+What does survive is structural rather than statistical, and needs no error
+bar because `max_commits` fixes the numerator:
+
+| point | locking success | occ success | occ conflicts |
+|---|---|---|---|
+| agents=5 | 1.000 | 0.429 | 72 |
+| agents=20, hot_p=0 | 1.000 | 0.426 | 93 |
+| agents=20, keys=1000 | 1.000 | 0.192 | 291 |
+| agents=20, hot_p=0.5 | 1.000 | 0.165 | 348 |
+| agents=50 | 1.000 | 0.119 | 735 |
+| agents=20, hot_p=0.9 | 1.000 | 0.103 | 602 |
+| agents=20, keys=1 | 1.000 | 0.099 | 625 |
+
+**Locking records exactly zero conflicts and exactly 1.000 commit success at
+all seven points.** It never discards work; it waits. OCC completes between
+9.9% and 42.9% of the attempts it starts, and the rest is reasoning thrown
+away. That is the cleanest single separation between the two strategies in
+this project, it is seed-independent, and it is the quantity the wasted-time
+metric of section 3 measures directly.
+
+It also confirms the premise error independently of throughput. If keys=1000
+were low-contention, OCC's success there would approach the 0.426 of
+`hot_p=0`. It is 0.192 -- nearer the 0.165 of the default point than to either
+genuinely low-contention case. Raising keys 100-fold barely moved OCC's
+success rate, because `k0` was always the bottleneck.
 
 Testing a crossover properly would need keys and hot_p lowered together, which
 E2's one-factor-at-a-time design cannot express. That is a limitation of the
@@ -414,15 +444,28 @@ committed results directory must not be read as the full-scale run;
 
 ### 7.2 The lease ceiling at think=30s
 
-Lease max lifetime is 4 x TTL = 20s. A `locking` agent with a 30s reasoning
-step therefore cannot hold its lease to commit: the lease is reclaimed mid-
-reasoning by construction, and every transaction must abandon. The predicted
-result for `think30000ms-locking` is 100% abandonment, which is a property of
-the configuration rather than a defect.
+`run_experiment.sh:80-81` sets max lifetime to 4 x TTL, and `e1.json` sets
+`lease_ttl_ms: 5000`, so the ceiling is 20s against a 30s reasoning step. A
+`locking` agent therefore cannot hold its lease to commit.
 
-This is stated as a prediction, not a result. It has been observed only in a
-20-commit dry run and **has not been reproduced at this scale** -- the three
-configurations that would confirm it are among the uncollected `locking` runs.
+**Confirmed at scale.** From the event stream of `think30000ms-locking-s1`:
+
+    lease_acquired 30   read_ok 30   lease_expired 24
+    lease_held  53059   commit_invoke 0   commit_ok 0
+
+Two details matter more than the abandonment percentage. **No commit is ever
+attempted** -- zero `commit_invoke` -- which distinguishes "cannot hold a lease
+long enough to finish" from "contended and losing the race"; an abandonment
+rate alone does not separate those, and the second is what a reader will
+assume. And the 53,059 `lease_held` events show renewal at TTL/3 succeeding
+thousands of times while the lease still expires, because `lease.go:67` caps
+lifetime from acquisition. Renewal cadence is irrelevant against a ceiling
+measured from acquisition -- the likeliest wrong guess about why this fails.
+
+So the result is a property of the configuration, not a defect: locking at a
+30s think does not merely lose, it cannot function. Only seed 1 was collected,
+which is sufficient here because the mechanism is deterministic rather than
+statistical.
 
 ### 7.3 Drain must equal the transaction timeout
 

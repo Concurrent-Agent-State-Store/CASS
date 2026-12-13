@@ -35,6 +35,20 @@ def tx_timeout_ms(think_ms, agents):
     return max(60_000, 5 * think_ms * agents)
 
 
+def drain_ms(think_ms):
+    """How long to let in-flight transactions finish after --duration expires.
+
+    Drain was originally set equal to tx_timeout_ms, which is wrong by orders
+    of magnitude: tx_timeout bounds one transaction's whole lifetime including
+    retries, while drain only has to outlast the attempts already in flight at
+    the cutoff. At think=30s with 20 agents the old value was 3000s per config,
+    against a 900s duration -- so the tail of the sweep was mostly spent
+    waiting. Two think steps plus slack covers an agent that was mid-think when
+    duration expired, and the 60s floor keeps short-think runs comfortable.
+    """
+    return max(60_000, 2 * think_ms + 10_000)
+
+
 def mk_config(experiment, config_id, strategy, agents, keys, hot_p, think_ms,
               think_file="", seed=1, repeat=1):
     tt = tx_timeout_ms(think_ms if think_file == "" else 1000, agents)
@@ -51,7 +65,7 @@ def mk_config(experiment, config_id, strategy, agents, keys, hot_p, think_ms,
         max_commits=200,
         duration_ms=15 * 60 * 1000,
         txn_timeout_ms=tt,
-        drain_ms=tt,
+        drain_ms=drain_ms(think_ms if think_file == "" else 1000),
         metrics_port=9200,
         seed=seed,
         repeat=repeat,

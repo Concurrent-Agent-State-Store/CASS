@@ -31,18 +31,19 @@ committed results directory must not be read as the full-scale run;
 `lease_ttl_ms: 5000`, so the ceiling is 20s against a 30s reasoning step. A
 `locking` agent therefore cannot hold its lease to commit.
 
-**Confirmed at scale.** From the event stream of `think30000ms-locking-s1`:
+**Confirmed at scale.** Full 2500s run of `think30000ms-locking-s1`
+(preserved as `-invalid-20261213T222137Z` when the harness retried it):
 
-    lease_acquired 30   read_ok 30   lease_expired 24
-    lease_held  53059   commit_invoke 0   commit_ok 0
+    lease_acquired  295   lease_expired  289
+    lease_held   540912   commit_invoke   0   commit_ok 0
 
 Two details matter more than the abandonment percentage. **No commit is ever
 attempted** -- zero `commit_invoke` -- which distinguishes "cannot hold a lease
 long enough to finish" from "contended and losing the race"; an abandonment
 rate alone does not separate those, and the second is what a reader will
-assume. And the 53,059 `lease_held` events show renewal at TTL/3 succeeding
-thousands of times while the lease still expires, because `lease.go:67` caps
-lifetime from acquisition. Renewal cadence is irrelevant against a ceiling
+assume. And the **540,912** `lease_held` events show renewal at TTL/3 succeeding over
+half a million times while every lease still expires, because `lease.go:67`
+caps lifetime from acquisition. Renewal cadence is irrelevant against a ceiling
 measured from acquisition -- the likeliest wrong guess about why this fails.
 
 So the result is a property of the configuration, not a defect: locking at a

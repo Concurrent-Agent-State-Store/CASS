@@ -159,6 +159,7 @@ IDX=0
 FAILED=0
 SKIPPED=0
 TIMED_OUT=0
+RETRIES_EXHAUSTED=0
 BUDGET_HIT=0
 DISK_HIT=0
 
@@ -210,28 +211,47 @@ for CONFIG_ID in $CONFIG_IDS; do
   fi
 
   if [[ -f "$DIR/NEEDS_RETRY" ]]; then
-    echo "[$IDX/$TOTAL] NEEDS_RETRY: $CONFIG_ID (retrying with 10x timeout, 2x duration)"
-    # Move the invalid run aside; recreate the dir.
+    # Exactly one retry, hard-bounded at RETRY_CAP_SECONDS (default 300).
+    #
+    # The previous code gave the retry $CAP, derived from the config file's own
+    # duration and drain. But the retry runs with RETRY_MULT=10, and because
+    # drain == txn_timeout by invariant (see gen_configs.py), its drain is also
+    # 10x. A config with a 1000s timeout therefore needed ~197 minutes and was
+    # allowed ~42: the retry could never finish, was killed at the cap every
+    # time, and wrote no DONE. It could only burn the cap. Observed on
+    # e1-think30000ms-locking-s1, which cost 42 minutes to produce nothing.
+    #
+    # So: bound the retry at 5 minutes, and if it does not produce a DONE in
+    # that window, stop entirely and record the first attempt as terminal. A
+    # configuration that abandons deterministically will abandon again, so a
+    # longer retry buys nothing; and leaving no DONE means every later resume
+    # retries it forever.
+    RETRY_CAP=${RETRY_CAP_SECONDS:-300}
+    ABANDON_PCT=$(sed 's/^abandoned_pct=//' "$DIR/NEEDS_RETRY")
+    echo "[$IDX/$TOTAL] NEEDS_RETRY: $CONFIG_ID (abandoned=${ABANDON_PCT}%); one retry, capped ${RETRY_CAP}s"
     STAMP=$(date -u +%Y%m%dT%H%M%SZ)
     mv "$DIR" "${DIR}-invalid-$STAMP"
     # DRY_OVERRIDE must carry into the retry too, or a dry run's retry escapes
     # the small-value caps and uses the full config times the retry multiplier.
-    # The retry gets 10x the txn timeout, so it needs its own cap or it is
-    # exactly the unbounded run this guard exists to prevent.
     RETRY_MULT=10 DURATION_MULT=2 DRY_OVERRIDE=$($DRY_RUN && echo 1 || echo 0) \
-      run_capped "$CAP" bash "$LIB_DIR/run_experiment.sh" "$CONFIG_FILE" "$CONFIG_ID"
-    if [[ $? -eq 124 ]]; then
-      echo "[$IDX/$TOTAL] TIMED OUT on retry: $CONFIG_ID"
-      TIMED_OUT=$((TIMED_OUT + 1))
-      continue
-    fi
-    if [[ -f "$DIR/NEEDS_RETRY" ]]; then
-      # Terminal: still too many abandoned. Write DONE with the annotation.
+      run_capped "$RETRY_CAP" bash "$LIB_DIR/run_experiment.sh" "$CONFIG_FILE" "$CONFIG_ID"
+    RETRY_RC=$?
+
+    if [[ ! -f "$DIR/DONE" ]]; then
+      # Killed at the cap, or finished still over the abandonment threshold.
+      # Either way this is terminal: stop, and say so in the DONE marker so no
+      # later resume picks it up again.
+      mkdir -p "$DIR"
+      REASON=$([[ $RETRY_RC -eq 124 ]] \
+        && echo "retry killed at ${RETRY_CAP}s cap" \
+        || echo "retry completed, still over threshold")
       {
-        printf 'checker=UNKNOWN abandoned_pct=%s retried, still >1%% abandoned, intrinsic to the configuration\n' \
-          "$(cat "$DIR/NEEDS_RETRY" | sed 's/^abandoned_pct=//')"
+        printf 'checker=UNKNOWN abandoned_pct=%s terminal: %s; first attempt preserved in %s\n' \
+          "$ABANDON_PCT" "$REASON" "$(basename "${DIR}-invalid-$STAMP")"
       } >"$DIR/DONE"
-      rm "$DIR/NEEDS_RETRY"
+      rm -f "$DIR/NEEDS_RETRY"
+      echo "[$IDX/$TOTAL] TERMINAL: $CONFIG_ID ($REASON, abandoned=${ABANDON_PCT}%); not retried again"
+      RETRIES_EXHAUSTED=$((RETRIES_EXHAUSTED + 1))
     fi
   fi
 
@@ -246,7 +266,7 @@ done
 # overcounts progress. Exclude them by name.
 DONE_NOW=$(ls results/experiments/"$EXPERIMENT"/*/DONE 2>/dev/null \
   | grep -vE -- '-(invalid|superseded)-' | wc -l | tr -d ' ')
-echo "sweep complete: $TOTAL total, $DONE_NOW done, $SKIPPED skipped, $FAILED failed, $TIMED_OUT timed out"
+echo "sweep complete: $TOTAL total, $DONE_NOW done, $SKIPPED skipped, $FAILED failed, $TIMED_OUT timed out, $RETRIES_EXHAUSTED terminal after retry"
 echo "wall clock: $(( ($(date +%s) - SWEEP_START) / 60 ))min"
 [[ $BUDGET_HIT -eq 1 ]] && echo "stopped early: budget exhausted; rerun the same command to resume"
 [[ $DISK_HIT -eq 1 ]] && echo "stopped early: free disk below ${MIN_FREE_GB}GB; free space then rerun to resume"

@@ -265,8 +265,18 @@ func clientThroughput(path string) (clientResult, error) {
 	if keptCommits <= 0 {
 		return clientResult{}, nil
 	}
+	// The window must cover the commits actually counted. Trimming the first
+	// 10% from the numerator while measuring from the run's first event left
+	// 0.9n commits divided by the whole window, understating throughput by
+	// about the trim fraction. Measure from the first KEPT commit instead.
+	// (The trim cancels in a locking/OCC ratio, which is why two tools agreed
+	// on ratios while disagreeing on absolute rates.)
+	windowStart := firstTS
+	if drop > 0 && drop < len(commitTS) {
+		windowStart = commitTS[drop]
+	}
 	return clientResult{
-		committed: keptCommits, windowMs: lastCommitTS - firstTS,
+		committed: keptCommits, windowMs: lastCommitTS - windowStart,
 		wastedMs: wastedMs, waitMs: waitMs,
 		conflicts: conflicts, abandoned: abandoned,
 		allCommits: n,

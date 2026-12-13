@@ -67,21 +67,23 @@ attempt-level events; `w/commit` is wasted seconds per successful commit.
 
 | think | strategy | n | conflicts | wasted_s | w/commit_s | tput/s | min-max |
 |---|---|---|---|---|---|---|---|
-| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 245.63 | 236.8-252.0 |
-| 0 | occ | 3 | 69 | 0.0 | 0.00 | 95.52 | 75.7-118.9 |
-| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 131.26 | 128.6-136.4 |
-| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 9.89 | 8.3-10.9 |
-| llm | baseline | 3 | 0 | 0.0 | 0.00 | 81.20 | 77.7-84.1 |
-| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 15.39 | 15.3-15.5 |
-| 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.36 | 1.32-1.41 |
-| 5s | baseline | 3 | 0 | 0.0 | 0.00 | 3.13 | 3.13-3.14 |
-| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.28 | 0.25-0.31 |
-| 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.53 | 0.53-0.53 |
+| 0 | baseline | 3 | 0 | 0.0 | 0.00 | 270.61 | 262.5-281.3 |
+| 0 | occ | 3 | 69 | 0.0 | 0.00 | 100.07 | 78.1-126.3 |
+| 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 175.69 | 171.2-184.2 |
+| 100ms | occ | 3 | 163 | 16.3 | 0.24 | 10.25 | 8.5-11.3 |
+| llm | baseline | 3 | 0 | 0.0 | 0.00 | 105.23 | 100.2-110.5 |
+| 1s | baseline | 3 | 0 | 0.0 | 0.00 | 20.54 | 20.4-20.7 |
+| 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.42 | 1.37-1.48 |
+| 5s | baseline | 3 | 0 | 0.0 | 0.00 | 4.18 | 4.17-4.18 |
+| 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.29 | 0.26-0.32 |
+| 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.70 | 0.70-0.70 |
 
 All figures are produced by `tools/plots` over the results tree, so they are
 reproducible from the committed data: `plots -results results/experiments/e1`.
-Throughput counts commits after a 10% warm-up trim over the window from the
-run's first event to its last commit.
+Throughput counts commits after a 10% warm-up trim, over the window those
+kept commits occupy (first kept commit to last commit). Measuring the trimmed
+count against the untrimmed window understates the rate by about the trim
+fraction; see 7.7.
 
 **The headline finding.** Wasted reasoning time grows far faster than the
 conflict count that causes it. From think=100ms to think=5s, conflicts rise
@@ -101,7 +103,7 @@ discard. This is the control that isolates the mechanism -- the cost is not
 conflict itself, it is conflict multiplied by the value of what was in flight.
 
 **What baseline buys and what it costs.** `baseline` records zero conflicts
-and zero wasted time at every think time, and is 2.6x to 13.3x faster than
+and zero wasted time at every think time, and is 2.7x to 17.1x faster than
 OCC. It is also wrong: across every run recorded in this project's sweep logs
 the linearizability checker reports FAIL on all 38 baseline runs and PASS on
 all 30 OCC runs, with no exception in either direction. In the currently
@@ -116,17 +118,17 @@ mean:
 
 | think | baseline | occ |
 |---|---|---|
-| 0 | 3.1% | 22.6% |
-| 100ms | 3.0% | 13.4% |
-| 1s | 0.5% | 3.6% |
-| 5s | 0.1% | 10.2% |
+| 0 | 3.9% | 26.2% |
+| 100ms | 4.9% | 17.0% |
+| 1s | 0.8% | 4.2% |
+| 5s | 0.2% | 11.6% |
 
 OCC is consistently noisier than baseline, which is expected: its throughput
 depends on how conflicts happen to interleave, and baseline has none. The
 worst case is 23% at think=0, where runs are short and scheduling noise
 dominates.
 
-Effect sizes between strategies are 2.6x to 13.3x, so three seeds separate
+Effect sizes between strategies are 2.7x to 17.1x, so three seeds separate
 the strategies comfortably. They are not sufficient to resolve differences
 below roughly 25% at think=0, nor below about 10% for OCC generally.
 
@@ -219,14 +221,14 @@ The EC2 leg is currently the only source of collected `locking` data.
 
 | think | strategy | commits | conflicts | wasted_s | tput/s |
 |---|---|---|---|---|---|
-| 0 | locking | 69 | 0 | 0.0 | 286.36 |
-| 0 | occ | 69 | 53 | 0.0 | 183.67 |
-| 100ms | locking | 69 | 0 | 0.0 | 14.57 |
-| 100ms | occ | 69 | 161 | 16.1 | 9.80 |
-| 1s | locking | 69 | 0 | 0.0 | 1.61 |
-| 1s | occ | 69 | 372 | 372.0 | 1.31 |
-| 5s | locking | 68 | 0 | 0.0 | 0.35 |
-| 5s | occ | 69 | 489 | 2445.0 | 0.29 |
+| 0 | locking | 69 | 0 | 0.0 | 301.44 |
+| 0 | occ | 69 | 53 | 0.0 | 189.19 |
+| 100ms | locking | 69 | 0 | 0.0 | 15.31 |
+| 100ms | occ | 69 | 161 | 16.1 | 10.13 |
+| 1s | locking | 69 | 0 | 0.0 | 1.69 |
+| 1s | occ | 69 | 372 | 372.0 | 1.36 |
+| 5s | locking | 68 | 0 | 0.0 | 0.38 |
+| 5s | occ | 69 | 489 | 2445.0 | 0.31 |
 
 **Locking wastes no reasoning at any think time**, which is what holding a
 lease across the reasoning step buys: no attempt is ever discarded, so there is
@@ -250,7 +252,8 @@ locking holds zero conflicts and 100% success throughout. That is the claim the
 single-seed throughputs are consistent with, and it does not depend on them.
 
 Optimism does not lead anywhere in this table, think=0 included, where
-locking reads 286.36 against 183.67. On this workload -- 20 agents over 10 keys with hot-key
+locking reads 301.44 against 189.19 -- though see 6.5 on why the think=0 row
+carries no measurable precision. On this workload -- 20 agents over 10 keys with hot-key
 probability 0.5 -- contention is high enough that OCC's retry cost exceeds
 locking's wait cost even with no reasoning to discard. A workload with low
 enough contention would reverse that; this one does not reach it, and the
@@ -289,14 +292,14 @@ Locking / OCC throughput ratio, both shapes:
 
 | think | loopback | VPC |
 |---|---|---|
-| 100ms | 1.40x | 1.49x |
-| 1s | 1.27x | 1.23x |
-| 5s | 1.17x | 1.21x |
+| 100ms | 1.42x | 1.51x |
+| 1s | 1.28x | 1.24x |
+| 5s | 1.17x | 1.23x |
 
 **Locking leads in all six measurable pairs, in both shapes.** That is the
 claim this table supports: a consistent direction across six independent
 configuration pairs over two transports is not seed noise, even though the
-individual margins (1.17x, 1.21x, 1.23x) sit inside the seed band measured in
+individual margins (1.17x, 1.23x, 1.24x) sit inside the seed band measured in
 section 4. No individual multiple here should be quoted as a measured value.
 
 **Transport does not change conflict behaviour.** OCC conflicts per
@@ -441,7 +444,29 @@ count it was divided by had the first 10% of commits trimmed. The mismatched
 denominator inflated the ratio by about 10% (38.02 became 41.64 at
 think=5s). The ratio now divides by the untrimmed commit count.
 
-Both are worth recording because neither produced an error or an obviously
+**The warm-up trim was applied to the numerator but not the window.** Dropping
+the first 10% of commits while measuring from the run's first event divides
+0.9n commits by the whole window, understating every absolute throughput
+figure by roughly the trim fraction. The window now starts at the first kept
+commit.
+
+This one was found by disagreement rather than inspection. A second tool on
+the EC2 side computed the same locking/OCC ratios to the digit while
+disagreeing on absolute rates -- possible precisely because a constant trim
+factor **cancels in a ratio** and survives in a rate. Two independent
+implementations can therefore agree perfectly on every comparative claim and
+still both be wrong about the underlying numbers. Worth noting that removing
+the trim altogether makes the ratios *more* conservative and misbehaves worst
+where the window is shortest: at think=0 the trim moves the loopback ratio
+from 1.72x to 2.51x, and at think=5s it moves it by nothing. The trim does
+most of its work exactly where the data cannot support it.
+
+A related trap, from the same root as 6.5: the 100ms window floor introduced
+above excluded a run whose window was exactly 100ms. On data quantized to
+whole milliseconds, a threshold expressed in the quantum's own units will
+eventually land on the boundary.
+
+These are worth recording because none produced an error or an obviously
 wrong figure. The first returned a clean zero, which reads as "no throughput"
 rather than "not measured"; the second returned a number roughly 10% too
 large, which no sanity check would catch. The wasted-time metric itself had

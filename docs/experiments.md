@@ -144,8 +144,10 @@ Honest accounting of what is not yet measured:
   wasted-time curve has no measured point above 5s for OCC.
 - **E2 (the contention sweep, 63 configs)** has not started. No claim about
   agent count, key count or hot-key skew is supported yet.
-- **The EC2 loopback leg** is still running, so the loopback-vs-VPC
-  throughput comparison in section 6 is not yet closed.
+- **E2, the contention sweep (63 configs), has not started.** No claim about
+  agent count, key count or hot-key skew is supported.
+- **`occ` on the LLM trace is uncollected**, so the one think time drawn from
+  measured agent behaviour has a baseline point but no OCC comparison.
 - ~~No wasted-time plot exists.~~ Fixed: `tools/plots` now reads `wastedMs`,
   emits `conflicts`, `wasted_s` and `wasted_per_commit_s` in
   `aggregates.csv`, and writes `wasted.svg`. See 7.7 for two bugs this
@@ -274,6 +276,62 @@ renewal is robust: **86,547 renewals, zero failures**, every one crossing the
 renewal path would show itself, and it is clean. The margin is not close --
 0.085 ms of added wire against a 5,000 ms TTL is four orders of magnitude from
 mattering.
+
+### 6.4 Loopback against VPC on the same hardware
+
+The loopback leg runs the identical 12 configurations with the three storage
+nodes on the workload instance itself, reached over 127.0.0.1. Comparing it
+with the network leg isolates the transport, because CPU, Go toolchain, disk
+and instance type are held fixed -- which a laptop-against-EC2 comparison
+could not do.
+
+Locking / OCC throughput ratio, both shapes:
+
+| think | loopback | VPC |
+|---|---|---|
+| 100ms | 1.40x | 1.49x |
+| 1s | 1.27x | 1.23x |
+| 5s | 1.17x | 1.21x |
+
+**Locking leads in all six measurable pairs, in both shapes.** That is the
+claim this table supports: a consistent direction across six independent
+configuration pairs over two transports is not seed noise, even though the
+individual margins (1.17x, 1.21x, 1.23x) sit inside the seed band measured in
+section 4. No individual multiple here should be quoted as a measured value.
+
+**Transport does not change conflict behaviour.** OCC conflicts per
+transaction, loopback against VPC, are 2.38/2.33 at 100ms, 5.04/5.39 at 1s and
+7.87/7.09 at 5s -- agreeing within a few percent, and deviating in both
+directions. This follows from the mechanism: the conflict window is the time a
+stale read is held, which is the think time, and 0.085 ms neither lengthens nor
+shortens it.
+
+**Above think=0 the transport effect is not detectable.** Throughput deltas,
+VPC against loopback, are -6.0/-1.2/-5.0% at 100ms, -0.9/-6.0/-3.6% at 1s and
+-0.2/+16.5/+5.9% at 5s. Two of the 5s values are positive -- the network leg
+measuring faster -- which no network effect can produce, so these are noise
+around zero. That is what the 2.1x RTT of 6.1 predicts: ~0.25 ms of added wire
+per transaction against transactions of 1000 ms or more.
+
+### 6.5 Why think=0 is excluded from the throughput comparison
+
+The think=0 row is omitted above deliberately, and the reason is a limit of the
+harness rather than of the result. At think=0 on loopback these runs commit all
+69 transactions in 24 ms (baseline), 100 ms (locking) and 169 ms (OCC). History
+timestamps are whole milliseconds, so baseline's figure rests on a 24-tick
+window: the quantization error alone is several percent per boundary, and the
+derived rate of roughly 2,900 commits/s carries no meaningful precision.
+
+A CPU confound pushes the same way and cannot be removed with two instances: in
+the loopback shape the workload and all three storage nodes share 2 vCPUs,
+while in the network shape each side has its own. At think=0 that matters; by
+think >= 1s both sides idle between reasoning steps and it does not.
+
+What survives at think=0 is the weaker but sound statement that both legs
+committed the identical 69 transactions and the network leg took 4.6x, 2.3x and
+2.0x as long in elapsed time. That is a ratio of measured durations for
+identical work rather than a rate, and it should be read as an upper bound on
+transport cost, not an estimate of it.
 
 ## 7. Notes on method
 

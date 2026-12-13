@@ -112,6 +112,13 @@ collected E1 set that is 18 baseline and 12 OCC configurations. Baseline's speed
 the speed of discarding other agents' writes. It is included as the control
 that shows what correctness costs, not as a candidate.
 
+![Wasted reasoning per committed write, by strategy and think time. Laptop, 3
+seeds. Baseline and locking sit on zero at every think time; OCC's cost rises
+with the reasoning step it has to re-run.](../results/plots/e1/wasted.svg)
+
+*Figure 1. The headline result. Note that baseline and locking are
+indistinguishable from the axis: neither ever discards a reasoning step.*
+
 ## 4. Seed variance
 
 Spread across 3 seeds, as the wider of (max-mean) and (mean-min) over the

@@ -38,7 +38,14 @@ CSS
 # stylesheet must be found from inside $TMP or --embed-resources silently
 # skips it and the document renders with default styling.
 SRC_ABS=$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")
-( cd "$TMP" && pandoc "$SRC_ABS" -s -c print.css --embed-resources -o doc.html )
+# --resource-path is needed for the same reason as the cd above: pandoc
+# resolves BOTH the stylesheet and any image path against its working
+# directory, so figures referenced relative to the source silently fail to
+# embed (a warning only) and the PDF renders without them.
+SRC_DIR=$(cd "$(dirname "$SRC")" && pwd)
+REPO_ROOT=$(cd "$SRC_DIR/.." && pwd)
+( cd "$TMP" && pandoc "$SRC_ABS" -s -c print.css --embed-resources \
+    --resource-path=".:$SRC_DIR:$REPO_ROOT" -o doc.html )
 "$CHROME" --headless --disable-gpu --no-pdf-header-footer \
   --print-to-pdf="$OUT" "file://$TMP/doc.html" 2>/dev/null
 

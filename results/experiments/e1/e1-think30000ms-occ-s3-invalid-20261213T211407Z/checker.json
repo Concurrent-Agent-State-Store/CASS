@@ -1,10 +1,10 @@
 {
-  "strategy": "baseline",
+  "strategy": "occ",
   "files": 1,
   "dumps": 3,
-  "events": 355,
+  "events": 1841,
   "keys": 10,
-  "pass": false,
+  "pass": true,
   "skipped": 1,
   "checks": [
     {
@@ -28,34 +28,14 @@
     {
       "id": "serial",
       "name": "serial order exists",
-      "status": "FAIL",
-      "failures": 49,
-      "examples": [
-        "key k0 v2: 548a3356-t4-a1-c read version 0, not 1",
-        "key k0 v3: 548a3356-t14-a1-c read version 0, not 2",
-        "key k0 v4: 548a3356-t5-a1-c read version 0, not 3",
-        "key k0 v5: 548a3356-t10-a1-c read version 0, not 4",
-        "key k0 v6: 548a3356-t20-a1-c read version 0, not 5",
-        "key k0 v7: 548a3356-t16-a1-c read version 0, not 6",
-        "key k0 v8: 548a3356-t11-a1-c read version 0, not 7",
-        "key k0 v9: 548a3356-t18-a1-c read version 0, not 8",
-        "key k0 v10: 548a3356-t3-a1-c read version 0, not 9",
-        "key k0 v11: 548a3356-t19-a1-c read version 0, not 10"
-      ]
+      "status": "PASS",
+      "failures": 0
     },
     {
       "id": "lost",
       "name": "no lost updates",
-      "status": "FAIL",
-      "failures": 6,
-      "examples": [
-        "key k0: final value 3 after 42 commits (39 lost)",
-        "key k1: final value 3 after 4 commits (1 lost)",
-        "key k2: final value 1 after 2 commits (1 lost)",
-        "key k3: final value 3 after 6 commits (3 lost)",
-        "key k4: final value 2 after 3 commits (1 lost)",
-        "key k6: final value 2 after 5 commits (3 lost)"
-      ]
+      "status": "PASS",
+      "failures": 0
     },
     {
       "id": "plusOne",
@@ -90,15 +70,15 @@
     }
   ],
   "counts": {
-    "committed": 69,
-    "conflicts": 0,
+    "committed": 54,
+    "conflicts": 380,
     "rejected": 0,
     "unknown": 0,
     "unknownAnswered": 0,
-    "done": 69,
-    "abandoned": 0,
-    "wastedMs": 0,
-    "waitMs": 0,
+    "done": 54,
+    "abandoned": 15,
+    "wastedMs": 11400000,
+    "waitMs": 278325,
     "unavailableMs": 0
   },
   "notes": [

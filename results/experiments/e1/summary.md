@@ -30,3 +30,4 @@
 | e1-think5000ms-occ-s1 | occ | PASS | 0.0 | seed=1 repeat=1 |
 | e1-think5000ms-occ-s2 | occ | PASS | 0.0 | seed=2 repeat=2 |
 | e1-think5000ms-occ-s3 | occ | PASS | 0.0 | seed=3 repeat=3 |
+| e1-think30000ms-occ-s3 | occ | PASS | 21.739 | seed=3 repeat=3 |

@@ -337,6 +337,49 @@ committed the identical 69 transactions and the network leg took 4.6x, 2.3x and
 identical work rather than a rate, and it should be read as an upper bound on
 transport cost, not an estimate of it.
 
+### 6.6 E2 in progress: a predicted crossover, recorded before the data
+
+E2 varies contention one factor at a time at think=1000ms, and is running on
+EC2 at one seed, which covers all 7 parameter points. 13 of 21 configurations
+are complete. The partial result below is reported as partial.
+
+| configuration | locking | occ | occ conflicts |
+|---|---|---|---|
+| agents=5 | 1.52 | **1.55** | 72 |
+| agents=20, keys=1 | **0.99** | 0.88 | 625 |
+| agents=20, hot_p=0 | **5.20** | 4.71 | 93 |
+
+At agents=5, OCC leads for the first time anywhere in this project. E1 held
+agents at 20 throughout, so it could not have seen this.
+
+This is stated as a prediction **before** the deciding configurations are
+collected, so that it cannot be fitted after the fact. If the mechanism in
+6.3 is correct -- OCC pays for conflict in units of think time, locking pays
+in units of lease wait, so optimism wins whenever conflicts are rare enough
+that lease overhead dominates -- then:
+
+- **keys=1000** (20 agents spread over 1000 keys) is the other low-contention
+  extreme and OCC should lead there too, by a similar or larger margin than at
+  agents=5.
+- **agents=50** is the high-contention extreme and locking should lead there
+  by the largest margin in the sweep.
+- OCC's conflict count should order the whole table: fewest at keys=1000 and
+  agents=5, most at agents=50 and keys=1, with the lead changing hands where
+  the conflict rate crosses the lease overhead.
+
+What would falsify it: OCC failing to lead at keys=1000. Low contention is
+precisely where optimism is supposed to win, and the mechanism offers no
+reason for agents=5 to differ from keys=1000 in direction. Were that to
+happen, the agents=5 result would more likely be a concurrency artefact -- 5
+agents over 2 vCPUs barely contend for CPU either -- than evidence of a
+contention crossover.
+
+This matters beyond the data point. "Locking always wins" has no failure mode
+and explains nothing; "locking wins once conflicts are frequent enough to
+outweigh lease overhead" predicts where it must stop winning, and is therefore
+checkable. At the time of writing, `keys=1000` has baseline and OCC collected
+but not locking, and `agents=50` has nothing, so the test is genuinely open.
+
 ## 7. Notes on method
 
 ### 7.1 Reduced commit count

@@ -46,10 +46,28 @@ half a million times while every lease still expires, because `lease.go:67`
 caps lifetime from acquisition. Renewal cadence is irrelevant against a ceiling
 measured from acquisition -- the likeliest wrong guess about why this fails.
 
+**The linearizability checker passes on this run.** Its counts are
+`committed: 0, done: 0, abandoned: 20` and `pass: true`. The store is provably
+correct while completing no work whatsoever -- as clean a separation of safety
+from liveness as the project produced. Nothing in the correctness argument
+notices that the system is useless in this configuration, which is the reason
+a checker is necessary but not sufficient, and why abandonment had to be
+tracked separately. The same run accumulated 5,782s of wasted reasoning and
+13,949s of lease waiting across 20 agents in a 16.7-minute wall time.
+
 So the result is a property of the configuration, not a defect: locking at a
 30s think does not merely lose, it cannot function. Only seed 1 was collected,
-which is sufficient here because the mechanism is deterministic rather than
+which is sufficient because the mechanism is deterministic rather than
 statistical.
+
+**Cost model, corrected twice.** Estimating this run's cost from the commit
+target was 3x low -- a configuration that never commits does not finish early.
+Estimating it from the 2500s config cap was about 2x high. Neither bound is
+right: **a run that cannot commit is bounded by `--duration` plus drain**,
+because duration stops new transactions regardless of how many committed. The
+first attempt took 16.7 minutes against a 900s duration. The cap binds only
+the retry, which gets 2x duration and 10x transaction timeout -- so the
+guaranteed-useless retry is the expensive half, at up to 42 minutes.
 
 ### 7.3 Drain must equal the transaction timeout
 

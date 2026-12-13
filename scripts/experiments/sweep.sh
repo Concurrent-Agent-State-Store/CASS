@@ -226,14 +226,25 @@ for CONFIG_ID in $CONFIG_IDS; do
     # configuration that abandons deterministically will abandon again, so a
     # longer retry buys nothing; and leaving no DONE means every later resume
     # retries it forever.
-    RETRY_CAP=${RETRY_CAP_SECONDS:-300}
+    # Bound the retry by the duration the config itself declares, not by a
+    # multiplied one: a run that stalls past its own declared duration plus
+    # drain is stalling, and gets killed. $CAP is duration + drain + slack for
+    # build, cluster start, WAL dump and checker -- the same bound attempt 1
+    # got, which attempt 1 met.
+    RETRY_CAP=${RETRY_CAP_SECONDS:-$CAP}
     ABANDON_PCT=$(sed 's/^abandoned_pct=//' "$DIR/NEEDS_RETRY")
-    echo "[$IDX/$TOTAL] NEEDS_RETRY: $CONFIG_ID (abandoned=${ABANDON_PCT}%); one retry, capped ${RETRY_CAP}s"
+    echo "[$IDX/$TOTAL] NEEDS_RETRY: $CONFIG_ID (abandoned=${ABANDON_PCT}%); one retry, capped ${RETRY_CAP}s (declared duration + drain + slack)"
     STAMP=$(date -u +%Y%m%dT%H%M%SZ)
     mv "$DIR" "${DIR}-invalid-$STAMP"
     # DRY_OVERRIDE must carry into the retry too, or a dry run's retry escapes
     # the small-value caps and uses the full config times the retry multiplier.
-    RETRY_MULT=10 DURATION_MULT=2 DRY_OVERRIDE=$($DRY_RUN && echo 1 || echo 0) \
+    # No RETRY_MULT and no DURATION_MULT. Multiplying the txn timeout was the
+    # root cause: drain == txn_timeout by invariant, so a 10x timeout makes the
+    # drain 10x, and the retry then cannot finish inside the duration the
+    # config declares -- a "more generous" retry is guaranteed to stall. The
+    # retry runs the declared configuration, which is what a retry is for when
+    # the first attempt was flaky.
+    DRY_OVERRIDE=$($DRY_RUN && echo 1 || echo 0) \
       run_capped "$RETRY_CAP" bash "$LIB_DIR/run_experiment.sh" "$CONFIG_FILE" "$CONFIG_ID"
     RETRY_RC=$?
 
@@ -243,7 +254,7 @@ for CONFIG_ID in $CONFIG_IDS; do
       # later resume picks it up again.
       mkdir -p "$DIR"
       REASON=$([[ $RETRY_RC -eq 124 ]] \
-        && echo "retry killed at ${RETRY_CAP}s cap" \
+        && echo "retry stalled past ${RETRY_CAP}s (declared duration + drain + slack), killed" \
         || echo "retry completed, still over threshold")
       {
         printf 'checker=UNKNOWN abandoned_pct=%s terminal: %s; first attempt preserved in %s\n' \

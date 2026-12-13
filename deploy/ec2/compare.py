@@ -28,6 +28,17 @@ import sys
 
 RETRY_EVENTS = ("commit_conflict", "commit_rejected", "lease_expired")
 
+# Archived attempts keep their DONE marker, so a bare */DONE glob counts them
+# as completions. sweep.sh moves a retried run to <config>-invalid-<UTC> and
+# run_experiment.sh (since 3ee8ff5) moves a superseded one to
+# <config>-superseded-<UTC>-<pid>. Both are history, not results: counting
+# them inflates the seed count silently rather than raising an error.
+ARCHIVED = ("-invalid-", "-superseded-")
+
+
+def is_archived(name):
+    return any(marker in name for marker in ARCHIVED)
+
 
 def load_run(d):
     """Metrics for one run folder, or None if it has no usable history."""
@@ -91,6 +102,8 @@ def collect(tree):
         if not os.path.isdir(d) or not os.path.exists(os.path.join(d, "DONE")):
             continue
         name = os.path.basename(d)
+        if is_archived(name):
+            continue
         key = name.split("-", 1)[1] if "-" in name else name
         m = load_run(d)
         if m:

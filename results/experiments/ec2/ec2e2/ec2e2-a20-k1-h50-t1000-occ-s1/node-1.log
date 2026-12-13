@@ -1,0 +1,7 @@
+{"time":"2026-12-13T21:48:36.43579443Z","level":"WARN","msg":"empty data-dir, starting fresh","nodeId":"node-1","dir":"/home/ec2-user/cass-data/data-1"}
+{"time":"2026-12-13T21:48:36.438938455Z","level":"INFO","msg":"wal open","nodeId":"node-1","dir":"/home/ec2-user/cass-data/data-1","epoch":1,"records":0}
+{"time":"2026-12-13T21:48:36.439386355Z","level":"INFO","msg":"starting","nodeId":"node-1","strategy":"occ","addr":":8081","epoch":1}
+{"time":"2026-12-13T21:48:36.543324518Z","level":"INFO","msg":"request","nodeId":"node-1","op":"healthz","key":"","result":"ok","status":200,"requestId":"","latencyMs":0.063}
+{"time":"2026-12-13T21:48:37.231311459Z","level":"INFO","msg":"request","nodeId":"node-1","op":"healthz","key":"","result":"ok","status":200,"requestId":"","latencyMs":0.024}
+{"time":"2026-12-13T21:48:37.248655084Z","level":"INFO","msg":"request","nodeId":"node-1","op":"healthz","key":"","result":"ok","status":200,"requestId":"","latencyMs":0.021}
+{"time":"2026-12-13T21:49:55.297049Z","level":"INFO","msg":"shutting down","nodeId":"node-1","signal":"terminated"}

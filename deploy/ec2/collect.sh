@@ -20,7 +20,11 @@ DEST=${1:-$REPO_ROOT/results/experiments/ec2}
 mkdir -p "$DEST"
 
 REMOTE_RESULTS=/home/ec2-user/cass/results/experiments
-REMOTE_DONE=$(ssh_to "$WORK_IP" "find $REMOTE_RESULTS -name DONE 2>/dev/null | wc -l" | tr -d '[:space:]')
+# Archived attempts keep their DONE marker (-invalid- from sweep.sh's retry
+# path, -superseded- from run_experiment.sh), so they are excluded from both
+# counts. Counting them would inflate the total and, worse, could make a short
+# copy look complete.
+REMOTE_DONE=$(ssh_to "$WORK_IP" "find $REMOTE_RESULTS -name DONE 2>/dev/null | grep -v -e '\-invalid\-' -e '\-superseded\-' | wc -l" | tr -d '[:space:]')
 say "instance has ${REMOTE_DONE:-0} DONE markers; copying to $DEST"
 
 # No --info=stats1: macOS ships rsync 2.6.9, which does not have it, and the
@@ -36,10 +40,10 @@ for f in $(ssh_to "$WORK_IP" "ls /home/ec2-user/sweep-*.log 2>/dev/null" || true
 done
 ssh_to "$WORK_IP" "cat /home/ec2-user/cass/SOURCE_COMMIT" >"$DEST/SOURCE_COMMIT" 2>/dev/null || true
 
-LOCAL_DONE=$(find "$DEST" -name DONE 2>/dev/null | wc -l | tr -d '[:space:]')
+LOCAL_DONE=$(find "$DEST" -name DONE 2>/dev/null | grep -v -e '\-invalid\-' -e '\-superseded\-' | wc -l | tr -d '[:space:]')
 echo
 say "rsync exit $RSYNC_RC; $LOCAL_DONE DONE markers locally, $REMOTE_DONE on the instance"
-find "$DEST" -name DONE | sed 's/^/    /' | head -60
+find "$DEST" -name DONE | grep -v -e '\-invalid\-' -e '\-superseded\-' | sed 's/^/    /' | head -60
 
 fail=0
 if [[ $RSYNC_RC -ne 0 ]]; then

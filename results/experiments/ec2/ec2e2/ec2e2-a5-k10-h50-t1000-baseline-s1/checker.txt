@@ -1,0 +1,28 @@
+FAIL (1 check(s) skipped): strategy baseline, 1 history file(s), 3 WAL dump(s), 280 events, 10 key(s)
+
+PASS  input format
+PASS  chain is whole
+PASS  no duplicate application
+FAIL  serial order exists (29 failure(s))
+        key k0 v2: bdabbc5e-t5-a1-c read version 0, not 1
+        key k0 v3: bdabbc5e-t4-a1-c read version 0, not 2
+        key k0 v5: bdabbc5e-t8-a1-c read version 3, not 4
+        key k0 v6: bdabbc5e-t9-a1-c read version 3, not 5
+        key k0 v7: bdabbc5e-t11-a1-c read version 3, not 6
+        key k0 v8: bdabbc5e-t12-a1-c read version 3, not 7
+        key k0 v10: bdabbc5e-t19-a1-c read version 8, not 9
+        key k0 v12: bdabbc5e-t27-a1-c read version 10, not 11
+        key k0 v13: bdabbc5e-t28-a1-c read version 10, not 12
+        key k0 v14: bdabbc5e-t29-a1-c read version 11, not 13
+        ... and 19 more
+FAIL  no lost updates (2 failure(s))
+        key k0: final value 10 after 34 commits (24 lost)
+        key k3: final value 2 after 3 commits (1 lost)
+PASS  each write is +1
+SKIP  fencing never goes back: strategy is not locking (10 key(s))
+PASS  agents saw the truth
+PASS  final state agrees
+PASS  writes belong to their node
+
+committed 54, conflicts 0, rejected 0, unknown 0 (answered by a retry 0), done 54, abandoned 0
+wastedMs 0, waitMs 0, unavailableMs 0

@@ -85,12 +85,12 @@ blocks nobody, but it re-runs every reasoning step a conflict discards.
 Locking discards no reasoning, but it makes the other agents wait and it
 cannot hold a key for longer than its lease.
 
-**Limitations.** One laptop, 50 commits per run and 3 seeds per cell, so
+**Limitations of this experiment.** One laptop, 50 commits per run and 3 seeds per cell, so
 margins below roughly 16% for OCC are unresolved (section 4). `locking` at
 think=30s rests on a single seed, and the six cells without a `DONE` marker are
 listed in section 5.
 
-Mean over 3 seeds unless noted. `wasted_s` is summed `wastedMs` over all
+**Results.** Mean over 3 seeds unless noted. `wasted_s` is summed `wastedMs` over all
 attempt-level events. `w/commit` is wasted seconds per successful commit.
 
 | think | strategy | n | conflicts | wasted_s | w/commit_s | tput/s | min-max |
@@ -197,6 +197,13 @@ across inference. The limit case is instructive on its own, since a store that
 is perfectly safe and commits nothing has satisfied its safety property and
 failed its purpose.
 
+**Limitations of this analysis.** The 30s row rests on one seed for `locking`
+and on three `NEEDS_RETRY` seeds for `occ` (section 5), so the inversion is a
+single observation of a mechanism rather than a measured distribution. The
+think steps at which it happens are also far above the 175ms median of the
+traced workload (section 2.1), so this describes a regime the trace never
+reaches.
+
 ## 4. Seed variance
 
 Spread across 3 seeds, as the wider of (max-mean) and (mean-min) over the
@@ -260,9 +267,13 @@ the other, over the VPC, plus a loopback leg on the same instance, which
 isolates transport with CPU, toolchain and disk held fixed. Data on branch
 `claude/ec2-deploy-c09cf8`.
 
+**Limitations of this experiment.** One seed per cell, two instances in a
+single availability zone, so this tests same-AZ transport and says nothing
+about a cross-region or congested network.
+
 ### 6.1 Same-AZ VPC costs 2.1x loopback, not 20x
 
-Raw-socket round trips, one persistent connection, `TCP_NODELAY`, 2000 samples
+**Results.** Raw-socket round trips, one persistent connection, `TCP_NODELAY`, 2000 samples
 after 50 warm-ups, three repeats.
 
 | path | p50 | mean |
@@ -279,12 +290,11 @@ ratio would need loopback near 0.008 ms, which no HTTP round trip achieves.
 
 Wasted reasoning seconds per committed write.
 
-| think | laptop (3 seeds) | EC2 VPC (1 seed) |
-|---|---|---|
-| 0 | 0.00 | 0.00 |
-| 100ms | 0.24 | 0.23 |
-| 1s | 4.97 | 5.39 |
-| 5s | 38.02 | 35.43 |
+![Wasted reasoning per commit under OCC, laptop against same-AZ EC2, at 100ms,
+1s and 5s. The two bars track each other at every point.](assets/network-leg.svg)
+
+*Figure 3. The same curve on different hardware and a real network. think=0 is
+0.00 on both and is not plotted. Laptop 3 seeds, EC2 1 seed.*
 
 Different CPU, toolchain, storage and a real network, and the curve holds
 within seed noise. **Analysis.** It survives for a quantitative reason.
@@ -320,7 +330,7 @@ attempt counts rather than inferred from throughput. OCC's conflicts per
 transaction climb 0.77 to 7.09 as think goes 0 to 5s and commit success falls
 56.6% to 12.4%, while locking holds zero conflicts and 100% success.
 
-**Limitation.** These are single-seed points, so the multiples should not be
+**Limitations of this analysis.** These are single-seed points, so the multiples should not be
 quoted as measured values. The three-seed laptop figures in section 3 are the
 ones to cite.
 
@@ -379,7 +389,7 @@ keys and hot_p never move together, and **keys=1000 is not a low-contention
 configuration**. So the crossover is withdrawn, since agents=5 is a 2.0% margin at
 one seed, inside the seed band, with 5 agents barely contending for 2 vCPUs.
 
-**Resolved at three seeds, with no point showing OCC ahead.** The grid was re-run at
+**Results.** **Resolved at three seeds, with no point showing OCC ahead.** The grid was re-run at
 seeds 2 and 3. Pairing locking against OCC *within* each seed, so between-seed
 drift cannot leak into the ratio.
 
@@ -443,9 +453,16 @@ keys=1000 low-contention, OCC's success there would approach hot_p=0's 0.426.
 It is 0.192, nearer the default's 0.165. Raising keys 100-fold barely moved it,
 because `k0` was always the bottleneck.
 
-**Limitation.** Testing a crossover properly needs keys and hot_p lowered
-together, which E2's one-factor-at-a-time design cannot express. That is a
-limitation of the design, identified by its own failed prediction.
+**Limitations of this experiment.** Testing a crossover properly needs keys
+and hot_p lowered together, which E2's one-factor-at-a-time design cannot
+express. That is a limitation of the design, identified by its own failed
+prediction.
+
+**Limitations of this analysis.** Three seeds agreeing on a side of parity is
+a direction check and not a confidence interval, so the per-point ratios are
+evidence of which strategy leads and not measurements of by how much. The
+commit-success separation in Figure 2 carries no such caveat, because
+`max_commits` fixes the numerator.
 
 ## 8. Method notes
 

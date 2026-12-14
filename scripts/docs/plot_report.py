@@ -7,6 +7,7 @@ series so the shape of the result is legible at a glance.
 
   docs/assets/wasted-deck.svg  wasted reasoning per commit, OCC, log scale (E1)
   docs/assets/e2-success.svg   commit success by contention point (E2)
+  docs/assets/network-leg.svg  laptop against same-AZ EC2, OCC (network leg)
 
 Both read only committed data. The think=30s OCC point is computed from the run
 histories directly, because those runs carry NEEDS_RETRY rather than DONE and so
@@ -122,6 +123,37 @@ def chart_wasted(path):
     plt.close(fig)
 
 
+# The EC2 leg's raw runs are on branch claude/ec2-deploy-c09cf8, not on main, so
+# these are the figures as reported in section 6.2 rather than recomputed here.
+NETWORK = [("100 ms", 0.24, 0.23), ("1 s", 4.97, 5.39), ("5 s", 38.02, 35.43)]
+
+
+def chart_network(path):
+    x = range(len(NETWORK))
+    w = 0.38
+    fig, ax = plt.subplots(figsize=(10.09, 3.5))
+    ax.bar([i - w / 2 for i in x], [p[1] for p in NETWORK], w, label="laptop, loopback, 3 seeds", color=TEAL)
+    ax.bar([i + w / 2 for i in x], [p[2] for p in NETWORK], w, label="EC2, same-AZ VPC, 1 seed", color=RED)
+    ax.set_yscale("log")
+    ax.set_xticks(list(x))
+    ax.set_xticklabels([p[0] for p in NETWORK])
+    ax.set_ylabel("wasted s / commit (log)")
+    ax.set_xlabel("think step")
+    ax.set_title("The wasted-time curve survives a real network",
+                 fontweight="bold", loc="left", pad=22)
+    ax.text(0, 1.03, "OCC, same workload on both. think=0 is 0.00 on both and is not plotted",
+            transform=ax.transAxes, color=GREY, fontsize=9)
+    ax.legend(frameon=False, ncol=2, loc="upper left")
+    ax.set_ylim(0.1, 300)
+    ax.grid(axis="y", color="#b0b0b0", lw=0.5, alpha=0.5)
+    ax.set_axisbelow(True)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, format="svg", metadata=SVG_META)
+    plt.close(fig)
+
+
 def chart_e2(path):
     pts = e2_points()
     x = range(len(pts))
@@ -155,7 +187,8 @@ def chart_e2(path):
 def main():
     out = os.path.join(ROOT, "docs/assets")
     os.makedirs(out, exist_ok=True)
-    targets = [("wasted-deck.svg", chart_wasted), ("e2-success.svg", chart_e2)]
+    targets = [("wasted-deck.svg", chart_wasted), ("e2-success.svg", chart_e2),
+               ("network-leg.svg", chart_network)]
     if "--check" in sys.argv:
         import tempfile, filecmp
         with tempfile.TemporaryDirectory() as td:

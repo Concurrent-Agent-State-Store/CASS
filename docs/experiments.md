@@ -170,19 +170,19 @@ mean:
 
 | think | baseline | occ | locking |
 |---|---|---|---|
-| 0 | 3.9% | 26.2% | 15.0% |
-| 100ms | 4.9% | 17.0% | 4.0% |
-| 1s | 0.8% | 4.2% | 6.2% |
-| 5s | 0.2% | 11.6% | 1.8% |
+| 0 | 3.6% | 26.6% | 15.0% |
+| 100ms | 5.2% | 16.0% | 4.0% |
+| 1s | 0.9% | 3.4% | 6.2% |
+| 5s | 0.2% | 11.8% | 1.8% |
 
 OCC is consistently noisier than baseline, which is expected: its throughput
 depends on how conflicts happen to interleave, and baseline has none. The
-worst case is 23% at think=0, where runs are short and scheduling noise
-dominates.
+worst case is 26.6% at think=0, where runs are short and scheduling
+noise dominates.
 
 Effect sizes between strategies are 2.7x to 17.2x, so three seeds separate
 the strategies comfortably. They are not sufficient to resolve differences
-below roughly 25% at think=0, nor below about 10% for OCC generally.
+below roughly 27% at think=0, nor below about 16% for OCC generally.
 
 ## 5. What is and is not measured
 

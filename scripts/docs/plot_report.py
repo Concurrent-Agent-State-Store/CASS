@@ -30,12 +30,14 @@ import matplotlib.pyplot as plt
 SVG_META = {"Date": None}
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Earthy palette, shared with the slide deck and the report stylesheet.
-# olive = the steady strategy, terracotta = the costly one, clay = its
-# ordinary range, bark/mute = type.
-OLIVE, TERRA, CLAY = "#6E7256", "#A85A3C", "#C98B5E"
-BARK, MUTE = "#4A4038", "#857A6C"
-TEAL, RED, GREY = OLIVE, TERRA, MUTE
+# Navy / white / gold, shared with the slide deck. Navy is the steady
+# series, gold the costly one it is compared against, slate the ordinary
+# range, brick reserved for the one outlier that matters.
+NAVY, GOLD, SLATE = "#1B2A4A", "#C9A84C", "#2F3E56"
+BRICK, MUTE = "#B3432F", "#5A6B7F"
+BARK = NAVY
+OLIVE, TERRA, CLAY = NAVY, GOLD, SLATE
+TEAL, RED, GREY = NAVY, GOLD, MUTE
 
 
 def e1_occ_points():
@@ -108,14 +110,14 @@ def _warm(ax):
     ax.set_ylabel(ax.get_ylabel(), color=BARK)
     ax.tick_params(colors=MUTE)
     for sp in ax.spines.values():
-        sp.set_color("#CFC4B4")
+        sp.set_color("#D7DEE6")
 
 
 def chart_wasted(path):
     pts = e1_occ_points()
     fig, ax = plt.subplots(figsize=(10.09, 4.38))
     bars = ax.bar([p[0] for p in pts], [p[1] for p in pts],
-                  color=[CLAY] * 4 + [TERRA], width=0.62)
+                  color=[SLATE] * 4 + [BRICK], width=0.62)
     ax.set_yscale("log")
     ax.set_ylabel("wasted reasoning per commit (s, log scale)")
     ax.set_xlabel("think step")
@@ -129,7 +131,7 @@ def chart_wasted(path):
                     ha="center", va="bottom", fontweight="bold", fontsize=9.5,
                     xytext=(0, 3), textcoords="offset points")
     ax.set_ylim(0.1, max(p[1] for p in pts) * 3.4)
-    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
+    ax.grid(axis="y", color="#D7DEE6", lw=0.6, alpha=1.0)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
@@ -164,7 +166,7 @@ def chart_network(path):
             transform=ax.transAxes, color=GREY, fontsize=9)
     ax.legend(frameon=False, ncol=2, loc="upper left")
     ax.set_ylim(0.1, 300)
-    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
+    ax.grid(axis="y", color="#D7DEE6", lw=0.6, alpha=1.0)
     ax.set_axisbelow(True)
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
@@ -195,7 +197,7 @@ def chart_e2(path):
                      "numbers above the OCC bars are its conflict counts",
             transform=ax.transAxes, color=GREY, fontsize=9)
     ax.legend(frameon=False, ncol=2, loc="upper right")
-    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
+    ax.grid(axis="y", color="#D7DEE6", lw=0.6, alpha=1.0)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)

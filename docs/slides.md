@@ -36,7 +36,7 @@ Every run is checked by a linearizability checker.
 
 ## How we measured it
 
-Four experiments, run locally and on EC2 with Terraform.
+Four experiments, run locally and on EC2.
 
 - **E1** think-time sweep: 6 think values x 3 strategies x 3 seeds
 - **E2** contention grid: 7 points, agents 5 to 50, keys 10 to 1000, 3 seeds

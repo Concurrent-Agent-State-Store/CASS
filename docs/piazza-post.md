@@ -26,7 +26,7 @@ and refuses the commit if the version moved. `locking` takes a lease on the key
 before thinking, and renews it while thinking. Our workload is agents that
 read, think, then write, where the think step is either a fixed sleep or a
 replay of measured LLM latencies. Every run is checked by a linearizability
-checker. We ran locally and on EC2 with Terraform.
+checker. We ran locally and on EC2.
 
 Team Members: Vaibhav Desai, Amulya Penikalapati, Boru Chen
 Proposal: @1006 (Project Proposal: Concurrent Agent State Store)

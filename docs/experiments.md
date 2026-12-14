@@ -60,6 +60,20 @@ reach, and are labelled as such throughout.
 
 ## 3. Wasted reasoning time
 
+**Purpose.** Measure how much reasoning each strategy throws away as the think
+step grows, from no reasoning at all to 30s, and find where the strategies
+separate.
+
+**Tradeoff explored.** Optimism against pessimism. OCC holds no lease and so
+blocks nobody, but it re-runs every reasoning step a conflict discards.
+Locking discards no reasoning, but it makes the other agents wait and it
+cannot hold a key for longer than its lease.
+
+**Limitations.** One laptop, 50 commits per run and 3 seeds per cell, so
+margins below roughly 16% for OCC are unresolved (section 4). `locking` at
+think=30s rests on a single seed, and the six cells without a `DONE` marker are
+listed in section 5.
+
 Mean over 3 seeds unless noted. `wasted_s` is summed `wastedMs` over all
 attempt-level events. `w/commit` is wasted seconds per successful commit.
 
@@ -326,6 +340,10 @@ estimate of it.
 lead is contention-dependent. E2 varies contention one factor at a time at
 think=1000ms. 21 configurations at one seed cover the complete 7-point grid.
 
+**Tradeoff explored.** Whether the cost of serialising rises with contention
+fast enough to hand the advantage back to OCC, by moving agents, keys and
+hot-key probability across the grid.
+
 Having seen OCC lead at agents=5 (1.55 against 1.52) with 8 of 21
 configurations collected, a crossover was predicted **and its falsifier
 recorded before the deciding data**. OCC should also lead at keys=1000, the
@@ -357,7 +375,7 @@ drift cannot leak into the ratio.
 | agents=20, keys=1000 | 1.26 | 1.16 | 1.08 | 1.17 |
 | agents=50 | 1.05 | 1.06 | 1.13 | 1.08 |
 
-Six of seven points favour locking in **all three** seeds. The agents=5 point
+**Analysis.** Six of seven points favour locking in **all three** seeds. The agents=5 point
 is worse than unresolved. It is **sign-unstable**, 0.98 against 1.28 and
 1.23, and its mean favours locking. The crossover was withdrawn above because
 a 2.0% margin sat inside the seed band. This is stronger. The margin is not

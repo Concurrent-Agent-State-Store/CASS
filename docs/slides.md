@@ -135,7 +135,7 @@ do it.</p></div>
 and does nothing at all. Every lease dies before the thinking finishes.</p></div>
 </div>
 
-That locking run took **321 leases** and renewed them **584,417 times**
+That locking run took **295 leases** and renewed them **540,912 times**
 successfully, then attempted no commits whatever. The ranking inverts, and the
 cause is the think step crossing the lease lifetime, not contention.
 

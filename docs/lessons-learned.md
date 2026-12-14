@@ -121,7 +121,8 @@ property of the concurrency protocol at all but of the work it protects.
 The cleanest number separating the two strategies turned out not to be
 throughput, where most margins sat inside run-to-run noise, but **commit
 success rate**: locking records exactly zero conflicts and exactly 1.000
-success at every point measured, because it never discards work -- it waits.
+success at all seven contention points, because it never discards work -- it
+waits.
 OCC completes between 9.9% and 42.9% of what it starts. That number needs no
 error bar, and I would reach for it first if I did this again.
 

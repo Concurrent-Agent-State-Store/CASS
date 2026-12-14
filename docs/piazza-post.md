@@ -129,25 +129,34 @@ That contrast sharpens our own conclusion. When the protected work is short,
 make it atomic. When it is long, you have to lease it, and then the lease
 length becomes the thing that decides whether the system works.
 
-**3. LLM Request Gateway** (Dinesh Bachchani, Kanad Motiwale, Preshit Ravindra
-Pimple, Saravjit Singh) https://piazza.com/class/mtjky38bxxi60o/post/1191
+**3. AI F1 Pit Wall** (Dhruv, Karthik, Rohil)
+https://piazza.com/class/mtjky38bxxi60o/post/1195
 
-Similarities: Both measure what shared state costs against local state. Their
-per-node rate limits let a key get 8x its limit on 8 nodes, while one Redis
-counter was exact for about 1 ms per request. Our locking gives exactly zero
-conflicts and exactly 1.000 commit success. Both of us found the exact option
-was affordable.
+Similarities: Both projects measure work that is worthless unless it finishes
+inside a window. Their Monte Carlo replan has to publish before the next lap
+starts; our agent has to commit before its lease expires. Both of us therefore
+report waste directly instead of reporting throughput alone. They count the
+replans that missed the lap, and we count reasoning time spent on attempts that
+never commit. Both also put an LLM on a path with a timeout and a fallback.
 
-Differences: Their lease lock is an optimisation. If it fails, two provider
-calls go out and no request fails. Our lease is load-bearing. If it expires
-while an agent is thinking, that agent abandons its work, which is exactly why
-our 30 s locking run commits nothing at all.
+Differences: Their deadline is external and set by the race. Ours is a
+parameter we chose, four times `LEASE_TTL_MS`. So they can only shed work to
+fit the deadline, while we can also resize the lease. Their coordinator is a
+single task holding state in memory, and replacing it on Fargate lost 38 of 95
+decisions. Our state sits on three nodes with a write-ahead log, so the
+equivalent failure is covered by our storage-restart scenario instead.
 
-What we learned: They checked results by hand and said they would automate it.
-We built that check late, and when we finally ran it, it reported 48
-discrepancies between our configs and our run records on the first pass. Their
-6-minute autoscaling lag is also the same shape as our lease ceiling: a timing
-constant picked without reference to the workload's real timescale.
+What we learned: Their fix is to skip a replan whose window is shorter than one
+round of jobs. That is admission control on exactly the quantity that defeated
+us, which is work that cannot finish in time. We have no such check. Our
+locking agents take a lease, renew it 540,912 times, and abandon anyway. A test
+at acquire time, refusing to start when the expected think time exceeds the
+remaining lease, would turn our silent zero-commit run into an explicit
+refusal. That is the clearest single improvement any other team's post has
+given us. Their autoscaling reacting in about 5 minutes to a spike lasting 1 to
+2 minutes is also the same failure shape as our 20-second lease against a
+30-second think step: a timing constant chosen without reference to the real
+timescale of the work.
 
 One tip, in the spirit of TokenGate's Locust warning. Four separate bugs in our
 own plotting tool each produced a believable number instead of an error. The

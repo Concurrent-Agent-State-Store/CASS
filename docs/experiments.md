@@ -119,8 +119,8 @@ attempt-level events. `w/commit` is wasted seconds per successful commit.
 
 Throughput counts commits after a 10% warm-up trim, over the window those
 kept commits occupy, anchored at the last dropped commit. Every figure is
-reproducible from the committed data, by `tools/plots` and
-`scripts/docs/plot_report.py`. See `docs/methods.md` 7.7.
+reproducible from the committed data, by `plots -results results/experiments/e1`
+into `aggregates.csv` and by `scripts/docs/plot_report.py`. See `docs/methods.md` 7.7.
 
 **The headline finding.** Wasted reasoning grows far faster than the conflict
 count causing it.
@@ -179,7 +179,9 @@ nothing at all. Each strategy misses a different requirement.
 - `occ` is correct, makes progress, and pays about 4.2 hours of inference per
   run for it.
 
-**Analysis.** The result is not "locking wins". Locking wins while a lease
+**Analysis.** OCC pays for contention in units of think time, locking in
+units of lease wait. That is the whole result in one line. But it is not
+"locking wins". Locking wins while a lease
 outlives the critical section and is useless once it cannot, and that
 crossover is set by lease lifetime against think time, not by contention,
 where the crossover predicted in section 4 was refuted. So the design rule is
@@ -243,6 +245,9 @@ probability `hot_p`, so at `hot_p=0.5` half of all accesses land on one key
 whatever `keys` is, and raising keys 100-fold dilutes only the uniform half
 that was never the bottleneck. Varying one factor at a time, keys and hot_p
 never move together, so **keys=1000 is not a low-contention configuration**.
+So the crossover is withdrawn. The agents=5 lead that prompted it was a 2.0%
+margin at one seed, inside the seed band, with 5 agents barely contending for
+2 vCPUs.
 
 **Results.** **Resolved at three seeds, with no point showing OCC ahead.** The grid was re-run at
 seeds 2 and 3. Pairing locking against OCC *within* each seed, so between-seed
@@ -283,7 +288,8 @@ Spread as max-min over mean runs keys=1 **0.1%**, hot_p=0.9 4.9%, keys=1000
 those divided by a wall-clock window.** E2's default point repeats an earlier
 run an hour apart on the same instances, measuring run-to-run variation
 directly, at baseline +0.10%, locking -2.61%, **OCC +10.05%**. At one seed
-only keys=1000 and hot_p=0.9 clear OCC's own spread.
+only keys=1000 and hot_p=0.9 clear OCC's own spread. The rest are
+directionally consistent and individually unresolved.
 
 What survives needs no error bar, because `max_commits` fixes the numerator.
 

@@ -7,7 +7,8 @@ author: "Vaibhav Desai, Amulya Penikalapati, Boru Chen  ·  CS6650, Fall 2026"
 ## The problem
 
 A normal client holds state for **microseconds**. An LLM agent holds it for
-**seconds**, because it is waiting on inference.
+as long as inference takes. We measured our own agent at a **175 ms median**,
+and a larger model or a longer prompt pushes that into seconds.
 
 Two agents read the same key, both reason about it, and both write back. The
 second write silently destroys the first. This is the classic lost update, but
@@ -16,7 +17,8 @@ the window is now thousands of times wider.
 Our question: **does that change which concurrency control you should pick?**
 
 The textbook rule says use optimistic concurrency control when conflicts are
-rare. That rule quietly assumes something we set out to test.
+rare. That rule quietly assumes one thing, that a retry is cheap, and for an
+agent it is not.
 
 ## What we built
 
@@ -30,9 +32,7 @@ write-ahead log per node, and a concurrency strategy chosen at run time.
 | `locking` | take a lease on the key before thinking, renew it while thinking |
 
 The workload is agents that **read, think, then write**. The think step is
-either a fixed sleep or a replay of measured LLM latencies.
-
-Every run is checked by a linearizability checker.
+either a fixed sleep or a replay of 101 measured LLM calls, median 175 ms.
 
 ## How we measured it
 
@@ -43,9 +43,9 @@ Two experiments and a network leg, run locally and on EC2.
 - **Network leg** same-AZ VPC against loopback, to test whether the result is
   an artefact of one machine
 
-Under all three: a linearizability checker on **every run**, and a fault
-harness of 7 scenarios (agent crash, lost response, rogue renewer, storage
-restart) against both OCC and locking.
+Under all three: a linearizability checker on **every completed run**, and a
+fault harness of 7 scenarios (agent crash, lost response, rogue renewer,
+storage restart) against both OCC and locking.
 
 Our headline metric is not throughput. It is **wasted reasoning time per
 committed write**: inference spent on attempts that never commit.
@@ -66,9 +66,12 @@ Wasted reasoning per commit, as the think step grows:
 At a 30-second think step, OCC burns over four minutes of inference for every
 write it successfully lands.
 
+The 1 s, 5 s and 30 s steps sit above our measured trace. They are a parameter
+sweep asking what happens when reasoning gets slower, not a claim about today.
+
 ## The same result as a curve
 
-![](docs/assets/wasted-deck.svg)
+![Wasted reasoning seconds per committed write under OCC, rising across three orders of magnitude as the think step grows](docs/assets/wasted-deck.svg)
 
 Three seeds per point, log scale. The climb spans three orders of magnitude.
 
@@ -110,19 +113,22 @@ does not fit inside it.
 | strategy | checker | commits | verdict |
 |---|---|---|---|
 | `baseline` | **FAIL** | 69 | fast, cheap, wrong |
-| `occ` | PASS | 66 | correct, and ruinous |
+| `occ` | PASS | 65 to 68 | correct, and ruinous |
 | `locking` | PASS | **0** | correct, and does nothing |
 
-`occ` burns 4.2 to 4.9 hours of inference per run. `locking` took 295 leases
-and renewed them **540,912 times** successfully, then attempted no commits at
+`occ` burns 4.2 to 4.9 hours of inference per run. `locking` took 321 leases
+and renewed them **584,417 times** successfully, then attempted no commits at
 all, because every lease died before the thinking finished.
+
+This cell was run twice and both attempts agree. The checked attempt records
+295 leases, 540,912 renewals, zero commits and a checker pass.
 
 The ranking inverts, and the cause is the think step crossing the lease
 lifetime, not contention.
 
 ## Correct, and useless
 
-That locking run reports:
+The checked attempt of that run reports:
 
 <div class="big">committed: 0 &nbsp; abandoned: 20 &nbsp; pass: true</div>
 
@@ -138,11 +144,12 @@ it did.
 Across the 7-point contention grid at three seeds:
 
 - `locking` recorded **exactly zero conflicts** and **exactly 1.000 commit
-  success** at every point. It never discards work, it waits.
+  success** at every point. It never discards work. It waits.
 - `occ` completed between **9.9% and 42.9%** of the attempts it started.
 
-These need no error bar, because the commit target is fixed. Most of our
-throughput margins, by contrast, sat inside single-seed noise.
+These need no error bar, because the commit target is fixed. Our throughput
+margins are the weaker half of the data, because three seeds show direction
+rather than size.
 
 **Serialising also reduced variance.** Locking's throughput spread runs
 *inverse* to contention: 0.1% at the most contended point, 50.7% at the least.
@@ -154,17 +161,22 @@ rates are statistical.
 Our recurring failure was components reporting success while being wrong.
 Nothing crashed.
 
-- Four bugs in our own plotting tool each produced a **plausible number**
-  instead of an error. The worst grouped runs by a key that omitted the
-  hostname, so laptop and EC2 runs were silently averaged together.
-- A retry path was structurally unable to succeed: it capped the retry using
-  the unmultiplied timeout while running with a 10x multiplier.
+- Adding wasted time to our plotting tool exposed **three defects in the
+  aggregation**, each producing a plausible number instead of an error. The
+  worst scored a legitimate run as **0.000 commits/s** and averaged that zero
+  in, because a short-window guard fell through to a running sum.
+- We costed the 30-second locking run twice and were wrong both times, once 3x
+  low and once 2x high. A run that cannot commit is bounded by its duration,
+  not by its commit target, and its retry was guaranteed useless before it
+  started.
 - We predicted a contention crossover, wrote down what would falsify it, and
   the test falsified it. Our key picker returns one hot key with probability
   `hot_p`, so raising the key count diluted only the half that was never the
   bottleneck.
 
-We now cross-check the plots against the raw run records automatically.
+None of these crashed anything. We now cross-check the plots against the raw
+run records automatically, and every experiment carries its own provenance
+file.
 
 ## Conclusion
 

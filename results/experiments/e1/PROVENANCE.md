@@ -58,3 +58,15 @@ work in this same checkout.
 
 18 `checker FAIL`, all on `baseline`, which is expected: baseline admits lost updates by
 design and is the control case. Zero failures on `occ`. No `locking` runs yet.
+
+## Recorded commits exceed max_commits, uniformly
+
+Every one of the 30 runs records 69 committed writes against `max_commits=50`. That is not
+an inconsistency. `--max-commits` stops *new* transactions once the target is reached; the
+transactions already in flight still finish and commit during drain, and with 20 agents that
+adds up to 20 more. So the configured figure is a trigger point, not a ceiling on the
+recorded count, and anyone comparing "50 commits" against the data will find 69.
+
+That it is exactly 69 for all 30 runs, across drains from 60 s to 3000 s, is also the
+evidence cited above that drain never bound these runs: had any run been cut short by drain,
+its in-flight tail would have been truncated and its count would differ.

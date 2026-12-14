@@ -17,7 +17,7 @@ the whole team.
 | Code: repo + README, commit history showing per-member contribution | 5 | exists |
 | Project Management: design to final state, breakdown, who did what, problems hit | 5 | `docs/project-management.pdf`, 2 pages |
 | Experiments: PDF, **max 5 pages**, purpose / results / analysis per experiment | 10 | `docs/experiments.pdf`, 5 pages |
-| Community Engagement: Piazza post, see below | 5 | **missing** |
+| Community Engagement: Piazza post, see below | 5 | posted: https://piazza.com/class/mtjky38bxxi60o/post/1202 |
 | Presentation Slides: submit as PDF | - | `docs/slides.pdf`, 13 slides |
 
 Experiments must state, for each experiment: the purpose and the tradeoff

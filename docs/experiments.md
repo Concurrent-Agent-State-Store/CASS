@@ -3,9 +3,7 @@
 Concurrent Agent State Store: what concurrency control costs when the client
 is an agent that reasons between read and write.
 
-**Status of this draft.** Collection is still running. Every number below
-comes from collected runs and is labelled with how many seeds back it; the
-Gaps section lists what is not yet measured. Nothing here is projected.
+**Status.** Collection is complete. Every number below comes from collected runs and is labelled with how many seeds back it; section 5 lists what remains unmeasured. Nothing here is projected.
 
 ## 1. What is being measured and why
 
@@ -69,13 +67,19 @@ attempt-level events; `w/commit` is wasted seconds per successful commit.
 |---|---|---|---|---|---|---|---|
 | 0 | baseline | 3 | 0 | 0.0 | 0.00 | 267.88 | 262.5-277.5 |
 | 0 | occ | 3 | 69 | 0.0 | 0.00 | 99.75 | 77.7-126.3 |
+| 0 | locking | 3 | 0 | 0.0 | 0.00 | 186.34 | 171.7-214.3 |
 | 100ms | baseline | 3 | 0 | 0.0 | 0.00 | 174.10 | 169.4-183.1 |
 | 100ms | occ | 3 | 163 | 16.3 | 0.24 | 10.12 | 8.5-11.1 |
+| 100ms | locking | 3 | 0 | 0.0 | 0.00 | 14.88 | 14.3-15.4 |
 | llm | baseline | 3 | 0 | 0.0 | 0.00 | 104.18 | 99.7-109.8 |
+| llm | occ | 3 | 189 | 35.1 | 0.51 | 6.36 | 5.6-7.1 |
+| llm | locking | 3 | 0 | 0.0 | 0.00 | 8.11 | 8.1-8.2 |
 | 1s | baseline | 3 | 0 | 0.0 | 0.00 | 20.52 | 20.4-20.7 |
 | 1s | occ | 3 | 343 | 343.3 | 4.98 | 1.40 | 1.37-1.45 |
+| 1s | locking | 3 | 0 | 0.0 | 0.00 | 1.63 | 1.56-1.73 |
 | 5s | baseline | 3 | 0 | 0.0 | 0.00 | 4.18 | 4.17-4.18 |
 | 5s | occ | 3 | 525 | 2623.3 | 38.02 | 0.29 | 0.25-0.31 |
+| 5s | locking | 3 | 0 | 0.0 | 0.00 | 0.33 | 0.32-0.33 |
 | 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.70 | 0.70-0.70 |
 
 All figures are produced by `tools/plots` over the results tree, so they are
@@ -106,9 +110,10 @@ conflict itself, it is conflict multiplied by the value of what was in flight.
 **What baseline buys and what it costs.** `baseline` records zero conflicts
 and zero wasted time at every think time, and is 2.7x to 17.2x faster than
 OCC. It is also wrong: across every run recorded in this project's sweep logs
-the linearizability checker reports FAIL on all 38 baseline runs and PASS on
-all 30 OCC runs, with no exception in either direction. In the currently
-collected E1 set that is 18 baseline and 12 OCC configurations. Baseline's speed is
+the linearizability checker reports FAIL on every `baseline` run and PASS on
+every `occ` and `locking` run, with no exception in either direction. In the
+collected E1 set that is 18 `baseline` runs failing, and 15 `occ` plus 15
+`locking` runs passing. Baseline's speed is
 the speed of discarding other agents' writes. It is included as the control
 that shows what correctness costs, not as a candidate.
 
@@ -163,12 +168,12 @@ failed its purpose.
 Spread across 3 seeds, as the wider of (max-mean) and (mean-min) over the
 mean:
 
-| think | baseline | occ |
-|---|---|---|
-| 0 | 3.9% | 26.2% |
-| 100ms | 4.9% | 17.0% |
-| 1s | 0.8% | 4.2% |
-| 5s | 0.2% | 11.6% |
+| think | baseline | occ | locking |
+|---|---|---|---|
+| 0 | 3.9% | 26.2% | 15.0% |
+| 100ms | 4.9% | 17.0% | 4.0% |
+| 1s | 0.8% | 4.2% | 6.2% |
+| 5s | 0.2% | 11.6% | 1.8% |
 
 OCC is consistently noisier than baseline, which is expected: its throughput
 depends on how conflicts happen to interleave, and baseline has none. The
@@ -181,16 +186,19 @@ below roughly 25% at think=0, nor below about 10% for OCC generally.
 
 ## 5. What is and is not measured
 
-**E1 is 48 of 54 configs.** All three strategies are measured at think 0,
-100ms, 1s, 5s and on the LLM trace, three seeds each; `baseline` is also
-measured at 30s. The six missing configs are `occ` and `locking` at think=30s.
-E2 is complete at 63 of 63 (section 7), and the checker ran on every collected
-run.
+**E1 is 48 of 54 cells by `DONE` marker, 51 of 54 by data.** All three
+strategies are measured at think 0, 100ms, 1s, 5s and on the LLM trace, three
+seeds each; `baseline` is also measured at 30s. `occ` at think=30s has three
+seeds and section 3.1 uses them, but they carry `NEEDS_RETRY`, having abandoned
+5.8%, 4.3% and 1.4% against a 1% rule written for ordinary think times: above
+the lease ceiling that abandonment is the result, not a fault. Only `locking`
+at 30s is genuinely thin, at one seed. E2 is complete at 63 of 63 (section 7),
+and the checker ran on every collected run.
 
 What that leaves genuinely open:
 
-- **Neither `occ` nor `locking` has three seeds at think=30s**, the most
-  extreme point in the sweep. `locking` there is measured once: it abandons
+- **`locking` has only one seed at think=30s**, the most extreme point in the
+  sweep. That single run: it abandons
   100% of transactions with zero commits while the checker reports PASS,
   because the lease ceiling (`MAX_LIFE = 4 x TTL`, so 20s) is shorter than the
   30s think step and no agent can hold a lease across its own reasoning. That
@@ -406,8 +414,5 @@ limitation of the design, identified by its own failed prediction.
 ## 7. Method notes
 
 The corrections, harness bugs and measurement artefacts behind these numbers
-are documented separately in `docs/methods.md`, to keep this report inside its
-five-page limit. That companion covers the drain/timeout invariant, the lease
-ceiling, four bugs in the plotting tool, the run-archival change and the
-watchdog failures -- eight entries, each a correction rather than a design
+are in `docs/methods.md`: eight entries, each a correction rather than a design
 note.

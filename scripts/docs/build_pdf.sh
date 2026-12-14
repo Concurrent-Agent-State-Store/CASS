@@ -24,15 +24,17 @@ trap 'rm -rf "$TMP"' EXIT
 command -v pandoc >/dev/null || { echo "pandoc not installed" >&2; exit 1; }
 
 cat > "$TMP/print.css" <<'CSS'
-body{font-family:Helvetica,Arial,sans-serif;font-size:9.5pt;line-height:1.28;margin:0}
+body{font-family:Helvetica,Arial,sans-serif;font-size:10.5pt;line-height:1.28;margin:0}
 h1{font-size:15pt;margin:0 0 6pt}
-h2{font-size:11.5pt;margin:9pt 0 3pt}
-h3{font-size:10pt;margin:7pt 0 2pt}
-h2.exp{background:#0b4f6c;color:#fff;padding:3pt 7pt;font-size:12pt;margin:11pt 0 4pt}
+h2{font-size:12.5pt;margin:9pt 0 3pt}
+h3{font-size:11pt;margin:7pt 0 2pt}
+h2.exp{background:#0b4f6c;color:#fff;padding:3pt 7pt;font-size:13pt;margin:11pt 0 4pt}
 p{margin:0 0 4pt;text-align:justify}
-table{border-collapse:collapse;font-size:8.5pt;margin:3pt 0 5pt}
+ul{margin:0 0 4pt;padding-left:15pt}
+li{margin:0 0 1.5pt;text-align:justify}
+table{border-collapse:collapse;font-size:9.5pt;margin:3pt 0 5pt}
 th,td{border:1px solid #999;padding:1px 5px}
-code{font-size:8.5pt}
+code{font-size:9.5pt}
 CSS
 
 # pandoc resolves -c against its working directory, not the output's, so the

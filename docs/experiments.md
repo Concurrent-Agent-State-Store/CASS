@@ -8,17 +8,16 @@ is an agent that reasons between read and write.
 ## 1. What is being measured and why
 
 
-A conventional OLTP client reads and writes in microseconds. An agent reads
-state, spends a long time reasoning, then writes. If another agent commits to
-the same key during that reasoning step, an optimistic store rejects the write
-and the reasoning is thrown away.
+An OLTP client reads and writes in microseconds. An agent reads, reasons for
+a long time, then writes, and an optimistic store rejects that write if
+another agent committed to the key meanwhile. The reasoning is thrown away.
 
-The quantity that matters is therefore not throughput or conflict rate but
-**wasted reasoning time**, the wall-clock time spent on reasoning whose result
-was discarded. A conflict that costs 200 microseconds is an implementation detail.
-A conflict that discards 30 seconds of inference is the system's dominant cost.
+So the quantity that matters is not throughput or conflict rate but **wasted
+reasoning time**, the wall-clock time spent on reasoning whose result was
+discarded. A conflict costing 200 microseconds is an implementation detail. A
+conflict discarding 30 seconds of inference is the system's dominant cost.
 
-Three strategies are compared, holding everything else fixed.
+Three strategies, everything else held fixed.
 
 - `baseline`. No concurrency control. Last writer wins and lost updates are allowed.
 - `occ`. Optimistic. Read returns a version and commit fails if it moved.
@@ -35,10 +34,12 @@ Three measurements, each in its own section below.
 - **The network leg (section 5).** Is either result an artefact of running
   everything on one machine?
 
-Two things run underneath all three and are not experiments in their own
-right. A linearizability checker runs against every collected run, and a fault
-harness covers 7 scenarios under `scripts/faults/` with its results in
-`results/faults/`.
+Two things run underneath all three and are **not** experiments in their own
+right.
+
+- A linearizability checker, against every collected run.
+- A fault harness, 7 scenarios under `scripts/faults/`, results in
+  `results/faults/`.
 
 ## 2. Setup
 
@@ -56,10 +57,8 @@ harness covers 7 scenarios under `scripts/faults/` with its results in
 
 Per the fairness rule in `README.md`, `--agents`, `--keys`, `--hot-key-p`, the
 think distribution, `--duration` and `--txn-timeout` are held constant across
-strategies within a comparison. Only `--strategy` varies.
-
-A linearizability checker runs against every run's history, and a
-`final_state` event per key is emitted for cross-checking.
+strategies within a comparison. Only `--strategy` varies. A `final_state`
+event per key is emitted for cross-checking.
 
 ### 2.1 The LLM trace
 
@@ -67,14 +66,15 @@ Think times labelled `llm` are sampled from 101 real OCC-agent reasoning
 steps in `results/llm/occ/think-times.json`. Min 118ms, **median 175ms**,
 mean 179ms, p95 227ms, max 303ms. Figures label the trace by its mean.
 
-This is worth stating plainly because it contradicts the project's own
-framing. The README motivates CASS with agents that spend "seconds of model
-inference" between read and write. The measured median is **175 milliseconds**,
-one to two orders of magnitude below that. The fixed think times of 1s, 5s
-and 30s are therefore not characteristic of the traced workload. They are a
-parameter sweep exploring what *would* happen if reasoning were that slow.
-Conclusions drawn at think=5s or 30s describe a regime this trace does not
-reach, and are labelled as such throughout.
+Worth stating plainly, because it contradicts the project's own framing.
+
+- The README motivates CASS with agents spending "seconds of model inference"
+  between read and write. The measured median is **175 ms**, one to two orders
+  of magnitude below that.
+- So think=1s, 5s and 30s are not characteristic of the traced workload. They
+  are a sweep asking what *would* happen if reasoning were that slow.
+- Conclusions at think=5s or 30s describe a regime this trace never reaches,
+  and are labelled as such throughout.
 
 ## 3. E1, the think-time sweep {.exp}
 
@@ -83,15 +83,17 @@ reach, and are labelled as such throughout.
 step grows, from no reasoning at all to 30s, and find where the strategies
 separate.
 
-**Tradeoff explored.** Optimism against pessimism. OCC holds no lease and so
-blocks nobody, but it re-runs every reasoning step a conflict discards.
-Locking discards no reasoning, but it makes the other agents wait and it
-cannot hold a key for longer than its lease.
+**Tradeoff explored.** Optimism against pessimism.
 
-**Limitations of this experiment.** One laptop, 50 commits per run and 3 seeds per cell, so
-margins below roughly 16% for OCC are unresolved (section 3.2). `locking` at
-think=30s rests on a single seed, and the six cells without a `DONE` marker are
-listed in section 6.
+- OCC holds no lease and blocks nobody, but re-runs every reasoning step a
+  conflict discards.
+- Locking discards no reasoning, but makes other agents wait and cannot hold a
+  key longer than its lease.
+
+**Limitations of this experiment.** One laptop, 50 commits per run, 3 seeds
+per cell, so OCC margins below roughly 16% are unresolved (section 3.2).
+`locking` at think=30s rests on a single seed. The six cells without a `DONE`
+marker are listed in section 6.
 
 **Results.** Mean over 3 seeds unless noted. `wasted_s` is summed `wastedMs` over all
 attempt-level events. `w/commit` is wasted seconds per successful commit.
@@ -121,20 +123,22 @@ reproducible from the committed data, by `tools/plots` and
 `scripts/docs/plot_report.py`. See `docs/methods.md` 7.7.
 
 **The headline finding.** Wasted reasoning grows far faster than the conflict
-count causing it. From think=100ms to 5s, conflicts rise 3.2x (163 to 525)
-while wasted time rises **161x** (16.3s to 2623.3s), because each conflict
-discards a longer step and longer reasoning widens the window a competing
-commit can land in. At think=5s **each committed write costs 38.0 seconds of
-discarded reasoning**, 7.6x the think time itself.
+count causing it.
 
-At think=0 OCC still registers 69 conflicts but wastes **zero** time, because
-there is no reasoning to discard. That control isolates the mechanism. The
-cost is not conflict, it is conflict multiplied by the value of what was in
-flight.
+- From think=100ms to 5s, conflicts rise **3.2x** (163 to 525) while wasted
+  time rises **161x** (16.3s to 2623.3s). Each conflict discards a longer
+  step, and longer reasoning widens the window a competing commit can land in.
+- At think=5s **each committed write costs 38.0 s of discarded reasoning**,
+  7.6x the think time itself.
+- At think=0 OCC still registers 69 conflicts but wastes **zero** time,
+  because there is no reasoning to discard.
+
+That last row is the control that isolates the mechanism. The cost is not
+conflict, it is conflict multiplied by the value of what was in flight.
 
 **What baseline buys and what it costs.** `baseline` records zero conflicts
-and zero wasted time at every think time and is 2.7x to 17.2x faster than OCC.
-It is also wrong. The checker fails every `baseline` run and passes every
+and zero wasted time at every think time and is **2.7x to 17.2x faster** than
+OCC. It is also wrong. The checker fails every `baseline` run and passes every
 `occ` and `locking` run, with no exception either way, which in the collected
 E1 set is 18 failing against 15 plus 15 passing. Baseline's speed is the speed
 of discarding other agents' writes, so it is the control for what correctness
@@ -166,23 +170,22 @@ discarded reasoning per committed write (221.91, 264.92 and 268.18 across
 seeds, an 18.4% spread).
 
 That single `locking` run discards **105 minutes** of reasoning and commits
-nothing at all.
+nothing at all. Each strategy misses a different requirement.
 
-Each strategy misses a different requirement. Baseline makes full progress and
-wastes nothing, and is wrong. The checker fails it on lost updates, by design.
-Locking is correct and makes no progress at all, because `MAX_LIFE` is 4 x TTL,
-so 20s, and no agent can hold a lease across a 30s reasoning step. OCC is
-correct and does make progress, and pays about 4.2 hours of inference per run
-for it.
+- `baseline` makes full progress, wastes nothing, and is wrong. The checker
+  fails it on lost updates, by design.
+- `locking` is correct and makes no progress, because `MAX_LIFE` is 4 x TTL,
+  so 20s, and no agent can hold a lease across a 30s reasoning step.
+- `occ` is correct, makes progress, and pays about 4.2 hours of inference per
+  run for it.
 
-**Analysis.** The result is not "locking wins". Locking wins while a lease can
-outlive the critical section and is useless once it cannot, and that crossover
-is set by lease lifetime against think time, not by contention, where the
-crossover predicted in section 4 was refuted. The design implication is specific.
-Size lease lifetime to the think-time distribution, or do not hold a lease
-across inference. The limit case is instructive on its own, since a store that
-is perfectly safe and commits nothing has satisfied its safety property and
-failed its purpose.
+**Analysis.** The result is not "locking wins". Locking wins while a lease
+outlives the critical section and is useless once it cannot, and that
+crossover is set by lease lifetime against think time, not by contention,
+where the crossover predicted in section 4 was refuted. So the design rule is
+specific. **Size lease lifetime to the think-time distribution, or do not hold
+a lease across inference.** A store that is perfectly safe and commits nothing
+has satisfied its safety property and failed its purpose.
 
 **Limitations of this analysis.** The 30s row rests on one seed for `locking`
 and on three `NEEDS_RETRY` seeds for `occ` (section 6), so the inversion is a
@@ -204,14 +207,13 @@ mean.
 | 1s | 0.9% | 3.4% | 6.2% |
 | 5s | 0.2% | 11.8% | 1.8% |
 
-OCC is consistently noisier than baseline, which is expected. Its throughput
-depends on how conflicts happen to interleave, and baseline has none. The
-worst case is 26.6% at think=0, where runs are short and scheduling
-noise dominates.
-
-Effect sizes between strategies are 2.7x to 17.2x, so three seeds separate
-the strategies comfortably. They are not sufficient to resolve differences
-below roughly 27% at think=0, nor below about 16% for OCC generally.
+- OCC is consistently noisier than baseline, as expected, since its
+  throughput depends on how conflicts interleave and baseline has none.
+- Worst case is **26.6%** at think=0, where runs are short and scheduling
+  noise dominates.
+- Effect sizes between strategies are 2.7x to 17.2x, so three seeds separate
+  the strategies comfortably, but cannot resolve differences below roughly
+  27% at think=0, nor below about 16% for OCC generally.
 
 ## 4. E2, the contention grid {.exp}
 
@@ -229,10 +231,11 @@ hot-key probability across the grid.
 With 8 of 21 configurations collected, OCC led at agents=5 (1.55 against
 1.52), so a crossover was predicted **and its falsifier recorded before the
 deciding data**. OCC should also lead at keys=1000, the other apparently
-low-contention extreme. **It did not.** Locking led there by 25.8%, the
-largest margin in the grid. Two further predictions failed, locking's margin
-at agents=50 being the *smallest* rather than the largest, and keys=1000
-recording 291 conflicts rather than the fewest.
+low-contention extreme. **It did not.** Three predictions failed together.
+
+- Locking led at keys=1000 by **25.8%**, the largest margin in the grid.
+- Locking's margin at agents=50 is the *smallest*, not the largest.
+- keys=1000 recorded **291** conflicts rather than the fewest.
 
 **The error was in the premise.** `pickKey`
 (`internal/workload/workload.go:307`) returns the single key `k0` with
@@ -262,16 +265,19 @@ The margin is not merely small, it changes sign, and **no configuration shows
 OCC ahead once measured three times.**
 
 **Locking's variance runs inverse to contention**, which was not predicted.
-Spread, as max-min over mean, runs keys=1 **0.1%**, hot_p=0.9 4.9%, keys=1000 5.1%,
-agents=50 22.2%, default 22.8%, agents=5 23.1%, hot_p=0 **50.7%**. The three
-hot_p=0 locking runs each committed 69 of 69 with zero conflicts and zero
-abandonments, in windows of 11.81, 10.01 and 8.23s. Identical work in
-different elapsed time, so this is lock-acquisition order, not measurement
-error. When waiting is total the schedule is forced and duration is
-near-deterministic, whereas with slack, convoying either happens or does not.
-OCC sits at 6-19% everywhere because it tracks a conflict *rate*, which is
-statistical and therefore stable. **Serialisation is a variance reducer, not
-only a throughput cost.**
+Spread as max-min over mean runs keys=1 **0.1%**, hot_p=0.9 4.9%, keys=1000
+5.1%, agents=50 22.2%, default 22.8%, agents=5 23.1%, hot_p=0 **50.7%**.
+
+- The three hot_p=0 locking runs each committed 69 of 69 with zero conflicts
+  and zero abandonments, in windows of 11.81, 10.01 and 8.23s. Identical work
+  in different elapsed time, so this is lock-acquisition order, not
+  measurement error.
+- When waiting is total the schedule is forced and duration is
+  near-deterministic. With slack, convoying either happens or does not.
+- OCC sits at 6-19% everywhere because it tracks a conflict *rate*, which is
+  statistical and therefore stable.
+
+**Serialisation is a variance reducer, not only a throughput cost.**
 
 **The seed-robust numbers are those counted from events. The fragile ones are
 those divided by a wall-clock window.** E2's default point repeats an earlier
@@ -313,16 +319,19 @@ commit-success separation in Figure 2 carries no such caveat, because
 
 
 **Purpose.** Every number above was measured with the three storage nodes on
-loopback, so the comparison might be an artefact of one machine. **Tradeoff
-explored.** Whether transport latency changes the OCC/locking balance.
-**Setup.** Two `m5.large` in one AZ, three storage nodes on one, workload on
-the other, over the VPC, plus a loopback leg on the same instance, which
-isolates transport with CPU, toolchain and disk held fixed. Data on branch
+loopback, so the comparison might be an artefact of one machine.
+
+**Tradeoff explored.** Whether transport latency changes the OCC/locking
+balance.
+
+**Setup.** Two `m5.large` in one AZ, storage nodes on one, workload on the
+other, over the VPC, plus a loopback leg on the same instance. That isolates
+transport with CPU, toolchain and disk held fixed. Data on branch
 `claude/ec2-deploy-c09cf8`.
 
-**Limitations of this experiment.** One seed per cell, two instances in a
-single availability zone, so this tests same-AZ transport and says nothing
-about a cross-region or congested network.
+**Limitations of this experiment.** One seed per cell, two instances in one
+availability zone, so this tests same-AZ transport and says nothing about a
+cross-region or congested network.
 
 ### 5.1 Same-AZ VPC costs 2.1x loopback, not 20x
 
@@ -334,9 +343,9 @@ after 50 warm-ups, three repeats.
 | loopback | 0.073 / 0.073 / 0.076 ms | ~0.077 ms |
 | same-AZ VPC | 0.157 / 0.161 / 0.165 ms | ~0.162 ms |
 
-**+0.085 ms per request, a 2.1x ratio**, repeatable to 0.01 ms. This refutes
+**+0.085 ms per request, a 2.1x ratio**, repeatable to 0.01 ms. That refutes
 the premise the EC2 leg was commissioned under, which assumed ~20x. Loopback
-is not free. It is ~0.073 ms of syscall, HTTP parse and handler, so a 20x
+is not free, it is ~0.073 ms of syscall, HTTP parse and handler, so a 20x
 ratio would need loopback near 0.008 ms, which no HTTP round trip achieves.
 
 ### 5.2 The wasted-time result reproduces on real hardware
@@ -350,11 +359,13 @@ Wasted reasoning seconds per committed write.
 0.00 on both and is not plotted. Laptop 3 seeds, EC2 1 seed.*
 
 Different CPU, toolchain, storage and a real network, and the curve holds
-within seed noise. **Analysis.** It survives for a quantitative reason.
-0.085 ms across ~3 requests is ~0.25 ms against transactions of 1000 ms or
-more, three to four orders of magnitude below the think step. For this
-workload same-AZ latency is irrelevant, which is the answer to the objection
-rather than a failure to find an effect.
+within seed noise.
+
+**Analysis.** It survives for a quantitative reason. 0.085 ms across ~3
+requests is ~0.25 ms against transactions of 1000 ms or more, three to four
+orders of magnitude below the think step. For this workload same-AZ latency is
+irrelevant, which answers the objection rather than failing to find an
+effect.
 
 ### 5.3 Locking, the contrast OCC is measured against
 
@@ -395,46 +406,47 @@ detection above think=0.
 ### 5.5 Limitation, think=0 is below harness resolution
 
 At think=0 these runs commit all 69 transactions in 24 ms (baseline), 100 ms
-(locking) and 169 ms (OCC). History timestamps are whole milliseconds, so
-baseline's rate rests on a 24-tick window and carries no meaningful precision.
-A CPU confound pushes the same way and cannot be removed with two instances.
-On loopback the workload and all three nodes share 2 vCPUs. What survives is
-that both legs committed identical work and the network leg took 4.6x, 2.3x
-and 2.0x as long in elapsed time, an upper bound on transport cost, not an
-estimate of it.
+(locking) and 169 ms (OCC).
+
+- History timestamps are whole milliseconds, so baseline's rate rests on a
+  24-tick window and carries no meaningful precision.
+- A CPU confound pushes the same way and cannot be removed with two instances,
+  since on loopback the workload and all three nodes share 2 vCPUs.
+- What survives is that both legs committed identical work and the network leg
+  took 4.6x, 2.3x and 2.0x as long. That is an upper bound on transport cost,
+  not an estimate of it.
 
 ## 6. What is and is not measured
 
 
-**E1 is 48 of 54 cells by `DONE` marker, 51 of 54 by data.** All three
-strategies are measured at think 0, 100ms, 1s, 5s and on the LLM trace, three
-seeds each. `baseline` is also measured at 30s. `occ` at think=30s has three
-seeds and section 3.1 uses them, but they carry `NEEDS_RETRY`, having abandoned
-5.8%, 4.3% and 1.4% against a 1% rule written for ordinary think times. Above
-the lease ceiling that abandonment is the result, not a fault. Only `locking`
-at 30s is genuinely thin, at one seed. E2 is complete at 63 of 63 (section 4),
-and the checker ran on every collected run.
+**Coverage.** E1 is **48 of 54** cells by `DONE` marker, **51 of 54** by
+data. E2 is complete at **63 of 63** (section 4), and the checker ran on every
+collected run.
+
+- All three strategies are measured at think 0, 100ms, 1s, 5s and on the LLM
+  trace, three seeds each. `baseline` is also measured at 30s.
+- `occ` at think=30s has three seeds and section 3.1 uses them, but they carry
+  `NEEDS_RETRY`, having abandoned 5.8%, 4.3% and 1.4% against a 1% rule
+  written for ordinary think times. Above the lease ceiling that abandonment
+  is the result, not a fault.
 
 What that leaves genuinely open.
 
-- **`locking` has only one seed at think=30s**, the most extreme point in the
-  sweep. That single run abandons
-  100% of transactions with zero commits while the checker reports PASS,
-  because the lease ceiling (`MAX_LIFE = 4 x TTL`, so 20s) is shorter than the
-  30s think step and no agent can hold a lease across its own reasoning. That
-  run is cited from a directory the retry path named `-invalid-`, which every
-  aggregate filters by name, so the figure has no locking point at 30s. The
-  naming records that the run tripped the >1% abandonment rule, not that its
-  data is wrong.
-- **Hardware is not uniform across experiments.** Every E1 run is on one
-  laptop. E2 is on `m5.large`. Throughput is hardware-sensitive and the
-  aggregation key does not include the host, so the two legs must not be
-  pooled into one cell. `tools/plots` warns when a bucket mixes hosts.
-- **Runs use 50 commits rather than the planned 200** (see `docs/methods.md` 7.1).
-- **Two plot types exist**, wasted time and throughput, of the nine the
-  project plan lists. `tools/plots` reads `wastedMs` and emits `conflicts`,
-  `wasted_s` and `wasted_per_commit_s` into `aggregates.csv`. See `docs/methods.md` 7.7 for
-  two bugs that writing it surfaced.
+- **`locking` has only one seed at think=30s**, the sweep's most extreme
+  point. It abandons 100% of transactions with zero commits while the checker
+  reports PASS, because the lease ceiling (`MAX_LIFE = 4 x TTL`, so 20s) is
+  shorter than the 30s think step. It is cited from a directory the retry path
+  named `-invalid-`, which every aggregate filters by name, so the figure has
+  no locking point at 30s. That naming records a tripped >1% abandonment rule,
+  not wrong data.
+- **Hardware is not uniform.** Every E1 run is on one laptop, E2 is on
+  `m5.large`. Throughput is hardware-sensitive and the aggregation key omits
+  the host, so the legs must not be pooled. `tools/plots` warns when a bucket
+  mixes hosts.
+- **Runs use 50 commits** rather than the planned 200 (`docs/methods.md` 7.1).
+- **Two plot types exist** of the nine the project plan lists, wasted time and
+  throughput. See `docs/methods.md` 7.7 for two bugs that writing them
+  surfaced.
 
 ## 7. Method notes
 

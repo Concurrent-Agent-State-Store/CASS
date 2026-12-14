@@ -23,6 +23,22 @@ Three strategies are compared, holding everything else fixed.
 - `occ`. Optimistic. Read returns a version and commit fails if it moved.
 - `locking`. Pessimistic. A lease is held across the reasoning step.
 
+### The experiments
+
+Three measurements, each in its own section below.
+
+- **E1, the think-time sweep (section 3).** How much reasoning does each
+  strategy throw away as the think step grows?
+- **The network leg (section 6).** Is that result an artefact of running
+  everything on one machine?
+- **E2, the contention grid (section 7).** Does locking's lead depend on how
+  contended the keys are?
+
+Two things run underneath all three and are not experiments in their own
+right. A linearizability checker runs against every collected run, and a fault
+harness covers 7 scenarios under `scripts/faults/` with its results in
+`results/faults/`.
+
 ## 2. Setup
 
 | Parameter | Value |
@@ -58,7 +74,7 @@ parameter sweep exploring what *would* happen if reasoning were that slow.
 Conclusions drawn at think=5s or 30s describe a regime this trace does not
 reach, and are labelled as such throughout.
 
-## 3. Wasted reasoning time
+## 3. E1, the think-time sweep
 
 **Purpose.** Measure how much reasoning each strategy throws away as the think
 step grows, from no reasoning at all to 30s, and find where the strategies
@@ -175,7 +191,7 @@ for it.
 **Analysis.** The result is not "locking wins". Locking wins while a lease can
 outlive the critical section and is useless once it cannot, and that crossover
 is set by lease lifetime against think time, not by contention, where the
-crossover predicted in 6.6 was refuted. The design implication is specific.
+crossover predicted in section 7 was refuted. The design implication is specific.
 Size lease lifetime to the think-time distribution, or do not hold a lease
 across inference. The limit case is instructive on its own, since a store that
 is perfectly safe and commits nothing has satisfied its safety property and
@@ -210,7 +226,7 @@ seeds each. `baseline` is also measured at 30s. `occ` at think=30s has three
 seeds and section 3.1 uses them, but they carry `NEEDS_RETRY`, having abandoned
 5.8%, 4.3% and 1.4% against a 1% rule written for ordinary think times. Above
 the lease ceiling that abandonment is the result, not a fault. Only `locking`
-at 30s is genuinely thin, at one seed. E2 is complete at 63 of 63 (section 6.6),
+at 30s is genuinely thin, at one seed. E2 is complete at 63 of 63 (section 7),
 and the checker ran on every collected run.
 
 What that leaves genuinely open.
@@ -234,7 +250,7 @@ What that leaves genuinely open.
   `wasted_s` and `wasted_per_commit_s` into `aggregates.csv`. See `docs/methods.md` 7.7 for
   two bugs that writing it surfaced.
 
-## 6. Does any of this depend on a real network?
+## 6. The network leg, does any of this depend on a real network
 
 **Purpose.** Every number above was measured with the three storage nodes on
 loopback, so the comparison might be an artefact of one machine. **Tradeoff
@@ -334,7 +350,9 @@ that both legs committed identical work and the network leg took 4.6x, 2.3x
 and 2.0x as long in elapsed time, an upper bound on transport cost, not an
 estimate of it.
 
-### 6.6 E2, a predicted crossover recorded before the data and refuted
+## 7. E2, the contention grid
+
+A predicted crossover, recorded before the data, and refuted.
 
 **Purpose.** E1 held agents at 20, so it could not detect whether locking's
 lead is contention-dependent. E2 varies contention one factor at a time at
@@ -429,7 +447,7 @@ because `k0` was always the bottleneck.
 together, which E2's one-factor-at-a-time design cannot express. That is a
 limitation of the design, identified by its own failed prediction.
 
-## 7. Method notes
+## 8. Method notes
 
 The corrections, harness bugs and measurement artefacts behind these numbers
 are in `docs/methods.md`, eight entries, each a correction rather than a design

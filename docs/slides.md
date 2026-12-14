@@ -4,6 +4,10 @@ subtitle: "A sharded key-value store for multi-agent workloads"
 author: "Vaibhav Desai, Amulya Penikalapati, Boru Chen  ·  CS6650, Fall 2026"
 ---
 
+## 1. The problem {.divider}
+
+Why an agent holding state is not an ordinary client.
+
 ## The problem
 
 A normal client holds state for **microseconds**. An LLM agent holds it for
@@ -19,6 +23,10 @@ Our question: **does that change which concurrency control you should pick?**
 The textbook rule says use optimistic concurrency control when conflicts are
 rare. That rule quietly assumes one thing, that a retry is cheap, and for an
 agent it is not.
+
+## 2. What we built {.divider}
+
+A store with three concurrency strategies, and a way to measure what each one wastes.
 
 ## What we built
 
@@ -49,6 +57,10 @@ storage restart) against both OCC and locking.
 
 Our headline metric is not throughput. It is **wasted reasoning time per
 committed write**: inference spent on attempts that never commit.
+
+## 3. What we found {.divider}
+
+Wasted reasoning grows far faster than the conflicts that cause it.
 
 ## The headline result
 
@@ -105,6 +117,10 @@ Below the lease ceiling there is **no tradeoff to report**. Locking is better
 on both axes at once, and no point in our data shows OCC ahead once measured
 at three seeds.
 
+## 4. Where it breaks {.divider}
+
+Past the lease ceiling every strategy fails, each in its own way.
+
 ## At 30 seconds, all three fail
 
 Our lease ceiling is 20 s, four times `LEASE_TTL_MS`. A 30-second think step
@@ -138,6 +154,10 @@ provably correct while completing no work at all.
 This is why we track abandonment as its own number. **A passing checker does
 not mean the system works.** It only means the system did not corrupt the work
 it did.
+
+## 5. What to trust {.divider}
+
+Which numbers carry weight, and what we got wrong on the way.
 
 ## What we trust most
 

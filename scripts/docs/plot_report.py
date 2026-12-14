@@ -30,7 +30,12 @@ import matplotlib.pyplot as plt
 SVG_META = {"Date": None}
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TEAL, RED, GREY = "#0b4f6c", "#c0392b", "#5b6b7c"
+# Earthy palette, shared with the slide deck and the report stylesheet.
+# olive = the steady strategy, terracotta = the costly one, clay = its
+# ordinary range, bark/mute = type.
+OLIVE, TERRA, CLAY = "#6E7256", "#A85A3C", "#C98B5E"
+BARK, MUTE = "#4A4038", "#857A6C"
+TEAL, RED, GREY = OLIVE, TERRA, MUTE
 
 
 def e1_occ_points():
@@ -96,16 +101,26 @@ def e2_points():
     return out
 
 
+
+def _warm(ax):
+    """Axis furniture in the earthy palette, applied to every chart."""
+    ax.set_xlabel(ax.get_xlabel(), color=BARK)
+    ax.set_ylabel(ax.get_ylabel(), color=BARK)
+    ax.tick_params(colors=MUTE)
+    for sp in ax.spines.values():
+        sp.set_color("#CFC4B4")
+
+
 def chart_wasted(path):
     pts = e1_occ_points()
     fig, ax = plt.subplots(figsize=(10.09, 4.38))
     bars = ax.bar([p[0] for p in pts], [p[1] for p in pts],
-                  color=[TEAL] * 4 + [RED], width=0.62)
+                  color=[CLAY] * 4 + [TERRA], width=0.62)
     ax.set_yscale("log")
     ax.set_ylabel("wasted reasoning per commit (s, log scale)")
     ax.set_xlabel("think step")
     ax.set_title("OCC: reasoning discarded for every write that lands",
-                 fontweight="bold", loc="left", pad=22)
+                 fontweight="bold", loc="left", pad=22, color=BARK)
     ax.text(0, 1.02, "baseline and locking record 0.00 s at every point; "
                      "locking commits nothing at all at 30 s",
             transform=ax.transAxes, color=GREY, fontsize=9)
@@ -114,12 +129,13 @@ def chart_wasted(path):
                     ha="center", va="bottom", fontweight="bold", fontsize=9.5,
                     xytext=(0, 3), textcoords="offset points")
     ax.set_ylim(0.1, max(p[1] for p in pts) * 3.4)
-    ax.grid(axis="y", color="#b0b0b0", lw=0.5, alpha=0.5)
+    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
+    _warm(ax)
     fig.tight_layout()
-    fig.savefig(path, format="svg", metadata=SVG_META)
+    fig.savefig(path, format="svg", metadata=SVG_META, transparent=True)
     plt.close(fig)
 
 
@@ -140,7 +156,7 @@ def chart_network(path):
     ax.set_ylabel("wasted s / commit (log)")
     ax.set_xlabel("think step")
     ax.set_title("The wasted-time curve survives a real network",
-                 fontweight="bold", loc="left", pad=22)
+                 fontweight="bold", loc="left", pad=22, color=BARK)
     for i, (_, lap, ec2) in enumerate(NETWORK):
         ax.text(i - w / 2, lap * 1.15, f"{lap:.2f}", ha="center", fontsize=9, fontweight="bold", color=TEAL)
         ax.text(i + w / 2, ec2 * 1.15, f"{ec2:.2f}", ha="center", fontsize=9, fontweight="bold", color=RED)
@@ -148,12 +164,13 @@ def chart_network(path):
             transform=ax.transAxes, color=GREY, fontsize=9)
     ax.legend(frameon=False, ncol=2, loc="upper left")
     ax.set_ylim(0.1, 300)
-    ax.grid(axis="y", color="#b0b0b0", lw=0.5, alpha=0.5)
+    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
     ax.set_axisbelow(True)
     for sp in ("top", "right"):
         ax.spines[sp].set_visible(False)
+    _warm(ax)
     fig.tight_layout()
-    fig.savefig(path, format="svg", metadata=SVG_META)
+    fig.savefig(path, format="svg", metadata=SVG_META, transparent=True)
     plt.close(fig)
 
 
@@ -173,17 +190,18 @@ def chart_e2(path):
     ax.set_ylim(0, 1.18)
     ax.set_ylabel("commit success (committed / attempted)")
     ax.set_title("Locking commits everything it starts; OCC discards most of it",
-                 fontweight="bold", loc="left", pad=22)
+                 fontweight="bold", loc="left", pad=22, color=BARK)
     ax.text(0, 1.02, "7-point contention grid at think=1 s; "
                      "numbers above the OCC bars are its conflict counts",
             transform=ax.transAxes, color=GREY, fontsize=9)
     ax.legend(frameon=False, ncol=2, loc="upper right")
-    ax.grid(axis="y", color="#b0b0b0", lw=0.5, alpha=0.5)
+    ax.grid(axis="y", color="#CFC4B4", lw=0.5, alpha=0.8)
     ax.set_axisbelow(True)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
+    _warm(ax)
     fig.tight_layout()
-    fig.savefig(path, format="svg", metadata=SVG_META)
+    fig.savefig(path, format="svg", metadata=SVG_META, transparent=True)
     plt.close(fig)
 
 

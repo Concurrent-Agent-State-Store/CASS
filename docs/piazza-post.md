@@ -5,7 +5,6 @@ format the rest of the class used: description, team, links, main results as
 bullets, then three comparisons.
 
 **Attach:** `docs/experiments.pdf` (5 pages)
-**Still to fill in:** our proposal post number (the `@NNN` on the Proposal line).
 
 ---
 
@@ -30,7 +29,7 @@ replay of measured LLM latencies. Every run is checked by a linearizability
 checker. We ran locally and on EC2 with Terraform.
 
 Team Members: Vaibhav Desai, Amulya Penikalapati, Boru Chen
-Proposal: @NNN
+Proposal: @1006 (Project Proposal: Concurrent Agent State Store)
 Experiments Report: `experiments.pdf` (attached, 5 pages)
 Code: https://github.com/Concurrent-Agent-State-Store/CASS
 

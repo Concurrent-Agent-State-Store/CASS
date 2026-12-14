@@ -1,7 +1,9 @@
 # CASS: project management
 
 Concurrent Agent State Store. CS6650, final project. Twelve days of work, from
-2026-12-02 to 2026-12-13, across 107 commits by three contributors.
+2026-12-02 to 2026-12-13, across 119 commits by three contributors. Commit
+counts here and in section 3 exclude merge commits and cover every branch, as
+of 2026-12-13.
 
 ## 1. What we set out to build, and what we ended up with
 
@@ -30,9 +32,11 @@ experiments.
 
 **What shrank.** Runs use 50 commits rather than the planned 200. At a 30-second
 think step a 200-commit run cannot finish inside any workable budget, and the
-effects we are measuring are 2.7x to 17.2x while seed-to-seed spread is 0.1% to
-23%, so the reduction costs no conclusion. It is recorded in the report rather
-than hidden, and the configs now declare 50 so they reproduce the data.
+effects we are measuring are 2.7x to 17.2x while seed-to-seed spread runs from
+0.1% to 26.6% in E1, and reaches 50.7% for locking at hot_p=0 in E2, so the
+reduction costs no conclusion even at the widest spread measured. It is
+recorded in the report rather than hidden, and the configs now declare 50 so
+they reproduce the data.
 
 **What we got that we did not plan.** The sharpest result in the project was
 not predicted by anyone. At a 30-second think step, all three strategies fail,
@@ -53,8 +57,9 @@ through a pull request. Issues were sized so that two people rarely needed the
 same file at the same time, which is why the branch list reads as a clean
 partition: `1-contract-mock-server`, `2-storage-occ`, `3-sharding`,
 `4-wal-dedup`, `5-workload`, `6-lease-module`, `7-locking-node`,
-`7-locking-demo`, `9-fault-injection`, `12-experiments`, plus an EC2 deployment
-branch.
+`7-locking-demo`, `7-restart-test`, `8-history-checker`, `9-fault-injection`,
+`10-llm-agent`, `11-dashboards`, `12-experiments`, `1-mock-ttl-overflow`, plus
+an EC2 deployment branch.
 
 The dependency order drove the schedule. The mock server and the HTTP contract
 (#1) had to exist before anything could be written against it. The storage node
@@ -72,17 +77,21 @@ Taken from the commit history rather than from recollection.
 
 | contributor | commits | principal areas |
 |---|---|---|
-| Vaibhav Desai | 86 | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), the experiment harness and the sweeps that produced the reported results (#12), EC2 deployment, plots, experiments report |
-| AmulyaP07-15 | 19 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), the experiment runner, experiment files and local target (`tools/sweep`, `config/experiments`, `scripts/experiments/run.sh` and `target_local.sh`, PR #34, part of #12, not the path used for the reported results), running the lost-update demo and the local cluster under locking (PR #33), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
+| Vaibhav Desai | 100 | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), the experiment harness and the sweeps that produced the reported results (#12), EC2 deployment, plots, experiments report |
+| AmulyaP07-15 | 17 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), the experiment runner, experiment files and local target (`tools/sweep`, `config/experiments`, `scripts/experiments/run.sh` and `target_local.sh`, PR #34, part of #12, not the path used for the reported results), running the lost-update demo and the local cluster under locking (PR #33), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
 | BoruChen | 2 | real-LLM agent client and think-time measurement (#10), Prometheus and Grafana with a preloaded dashboard (#11) |
 
-By files touched, the division is equally clear: `tools/checker`,
-`results/faults`, `internal/locking` and `internal/node` are predominantly
-Amulya's; `agents/llm`, `results/llm` and `deploy/grafana` are Boru's;
-`results/experiments`, `scripts/experiments`, `deploy/ec2` and
-`internal/workload` are Vaibhav's. The two-commit count for Boru understates
-the contribution: the LLM think-time trace is the one input in the entire
-project drawn from measured agent behaviour rather than chosen by us, and it
+By files touched the division is nearly as clear: `tools/checker`,
+`internal/lease` and `results/faults` are predominantly Amulya's, at 2,534 of
+2,534 lines, 377 of 395, and the whole fault harness; `agents/llm`,
+`results/llm` and `deploy/grafana` are Boru's; `results/experiments`,
+`scripts/experiments`, `deploy/ec2` and `internal/workload` are Vaibhav's.
+`internal/node` is the one genuinely shared package, at 832 lines by Vaibhav
+against 733 by Amulya, which is what you would expect of the file where the
+storage node meets the locking strategy served from it. The two-commit count
+for Boru understates the contribution: the LLM think-time trace is the one
+input in the entire project drawn from measured agent behaviour rather than
+chosen by us, and it
 appears in every think sweep as the `llm` point.
 
 ## 4. Problems we hit

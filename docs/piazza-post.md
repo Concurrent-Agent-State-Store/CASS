@@ -109,25 +109,33 @@ reversed too, but we could name the mechanism (the lease ceiling). Their result
 is a useful warning for us, because our 30 s cells were run on a laptop only.
 We should check whether the inversion point moves on EC2.
 
-**2. TokenGate** (Nisha Murthy Dinesh, Nikhil Kundalli Harish, Nikhil
-Shreeshail Hugar) https://piazza.com/class/mtjky38bxxi60o/post/1193
+**2. PixelCanvas** (Xiang Li, Alexandra Descoteaux, William Beeker)
+https://piazza.com/class/mtjky38bxxi60o/post/1192
 
-Similarities: Both projects are about LLM work where the expensive thing is the
-model call, not the coordination. Both found that read-check-write is wrong
-under concurrency. Their non-atomic budget check let apps overshoot by up to
-4,700%; our `baseline` loses updates at every think step.
+Similarities: Both projects implement more than one concurrency strategy behind
+the same API and then compare them under load, instead of arguing for one on
+paper. Theirs are a global sequencer using a Redis sequence number, and
+last-writer-wins with Lamport clocks. Ours are `baseline`, `occ` and
+lease-based locking. Both of us also keep an append-only log of every change,
+theirs so an admin can roll the canvas back, ours as a write-ahead log on each
+node.
 
-Differences: They limit and route requests before the model runs. We protect
-state while the model runs. Their reservation problem is that the cost is only
-known when the reply ends, so they reserve a guess and settle afterwards. Ours
-is that the duration is only known when the reasoning ends, which is the same
-uncertainty applied to a lease instead of a budget.
+Differences: Their conflicting writes are cheap to lose, so last-writer-wins is
+a genuine option for them. A discarded pixel costs a user almost nothing. Our
+discarded write costs whatever the agent spent thinking, which is 251.67 s per
+commit at a 30-second think step, so we can never drop a write and call the
+conflict resolved. Their ordering is also decided centrally in Redis. Ours is
+decided by the strategy running at each node, because the thing that really
+needs ordering is not the write but the reasoning that produced it.
 
-What we learned: Their fix was to make check-and-spend one atomic Lua script.
-We cannot use that fix, because our critical section is seconds of inference.
-That contrast sharpens our own conclusion. When the protected work is short,
-make it atomic. When it is long, you have to lease it, and then the lease
-length becomes the thing that decides whether the system works.
+What we learned: They state the rule plainly, that how much a lost write costs
+should decide how much conflict machinery a system needs. They arrive at it
+from the cheap end and conclude a simple sequencer is enough. We arrived at the
+same rule from the expensive end and concluded the opposite, that leases are
+worth paying for. Seeing both halves made us rewrite our own claim. Our result
+is not "locking beats OCC". It is that the price of a discarded attempt decides
+the whole design, and we happen to have measured the case where that price is
+unusually high.
 
 **3. AI F1 Pit Wall** (Dhruv, Karthik, Rohil)
 https://piazza.com/class/mtjky38bxxi60o/post/1195
@@ -158,7 +166,7 @@ given us. Their autoscaling reacting in about 5 minutes to a spike lasting 1 to
 30-second think step: a timing constant chosen without reference to the real
 timescale of the work.
 
-One tip, in the spirit of TokenGate's Locust warning. Four separate bugs in our
+One tip for anyone measuring a system like this. Four separate bugs in our
 own plotting tool each produced a believable number instead of an error. The
 worst grouped runs by a key that did not include the hostname, so laptop and
 EC2 runs were silently averaged together. If a number looks plausible, that is

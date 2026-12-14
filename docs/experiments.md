@@ -113,11 +113,18 @@ the speed of discarding other agents' writes. It is included as the control
 that shows what correctness costs, not as a candidate.
 
 ![Wasted reasoning per committed write, by strategy and think time. Laptop, 3
-seeds. Baseline and locking sit on zero at every think time; OCC's cost rises
-with the reasoning step it has to re-run.](../results/plots/e1/wasted.svg)
+seeds. Baseline and locking sit on zero at every think time plotted; OCC's cost
+rises with the reasoning step it has to re-run.](../results/plots/e1/wasted.svg)
 
-*Figure 1. The headline result. Note that baseline and locking are
-indistinguishable from the axis: neither ever discards a reasoning step.*
+*Figure 1. The headline result. Baseline and locking are indistinguishable
+from the axis across the plotted range: neither discards a reasoning step at
+think times up to 5s or on the LLM trace. Locking is not plotted at think=30s,
+and there it is emphatically not zero -- a single run discards 96 minutes of
+reasoning and commits nothing, because the lease ceiling is shorter than the
+think step. That is the sharpest result here, and it is an argument about lease
+lifetime rather than about pessimistic locking as such: a lease that cannot
+outlive the critical section makes the strategy useless while leaving it
+perfectly safe. See section 5.*
 
 ## 4. Seed variance
 
@@ -140,28 +147,34 @@ Effect sizes between strategies are 2.7x to 17.2x, so three seeds separate
 the strategies comfortably. They are not sufficient to resolve differences
 below roughly 25% at think=0, nor below about 10% for OCC generally.
 
-## 5. Gaps in this draft
+## 5. What is and is not measured
 
-Honest accounting of what is not yet measured:
+**E1 is 48 of 54 configs.** All three strategies are measured at think 0,
+100ms, 1s, 5s and on the LLM trace, three seeds each; `baseline` is also
+measured at 30s. The six missing configs are `occ` and `locking` at think=30s.
+E2 is complete at 63 of 63 (section 7), and the checker ran on every collected
+run.
 
-- **`locking` is uncollected in the laptop E1 sweep** (0 of 18 configs). The
-  only collected locking data is the EC2 leg in section 6.3: 4 configs, 1 seed
-  each, think 0 to 5s. So every locking claim here rests on single seeds and
-  needs the E1 seeds to confirm. No locking run in this project has ever
-  failed the checker (15 PASS in dry runs, 4 PASS on EC2, 0 FAIL). See 7.2 for
-  the think=30s prediction, which remains unconfirmed at any scale.
-- **`occ` at think=30s and on the LLM trace** are not yet collected, so the
-  wasted-time curve has no measured point above 5s for OCC.
-- **E2 (the contention sweep, 63 configs)** has not started. No claim about
-  agent count, key count or hot-key skew is supported yet.
-- **E2, the contention sweep (63 configs), has not started.** No claim about
-  agent count, key count or hot-key skew is supported.
-- **`occ` on the LLM trace is uncollected**, so the one think time drawn from
-  measured agent behaviour has a baseline point but no OCC comparison.
-- ~~No wasted-time plot exists.~~ Fixed: `tools/plots` now reads `wastedMs`,
-  emits `conflicts`, `wasted_s` and `wasted_per_commit_s` in
-  `aggregates.csv`, and writes `wasted.svg`. See 7.7 for two bugs this
-  surfaced.
+What that leaves genuinely open:
+
+- **Neither `occ` nor `locking` has three seeds at think=30s**, the most
+  extreme point in the sweep. `locking` there is measured once: it abandons
+  100% of transactions with zero commits while the checker reports PASS,
+  because the lease ceiling (`MAX_LIFE = 4 x TTL`, so 20s) is shorter than the
+  30s think step and no agent can hold a lease across its own reasoning. That
+  run is cited from a directory the retry path named `-invalid-`, which every
+  aggregate filters by name, so the figure has no locking point at 30s. The
+  naming records that the run tripped the >1% abandonment rule, not that its
+  data is wrong.
+- **Hardware is not uniform across experiments.** Every E1 run is on one
+  laptop; E2 is on `m5.large`. Throughput is hardware-sensitive and the
+  aggregation key does not include the host, so the two legs must not be
+  pooled into one cell; `tools/plots` warns when a bucket mixes hosts.
+- **Runs use 50 commits rather than the planned 200** (see 7.1).
+- **Two plot types exist** -- wasted time and throughput -- of the nine the
+  project plan lists. `tools/plots` reads `wastedMs` and emits `conflicts`,
+  `wasted_s` and `wasted_per_commit_s` into `aggregates.csv`. See 7.7 for two
+  bugs that writing it surfaced.
 
 ## 6. Does any of this depend on a real network?
 
@@ -219,9 +232,13 @@ rather than a failure to find an effect.
 | 5s | locking | 68 | 0 | 0.0 | 0.38 |
 | 5s | occ | 69 | 489 | 2445.0 | 0.31 |
 
-**Locking wastes no reasoning at any think time** -- holding a lease across
-the reasoning step means no attempt is ever discarded -- and it passes the
-linearizability checker everywhere.
+**Locking wastes no reasoning at any think time it can hold a lease
+through** -- an attempt is never discarded for conflict -- and it passes the
+linearizability checker everywhere. The qualifier is load-bearing. A lease has
+a finite ceiling, so locking does not remove wasted reasoning; it trades
+conflict-driven waste for expiry-driven waste. Below the ceiling that trade is
+free, which is what this table shows. At think=30s, above the ceiling, it costs
+everything (section 5).
 
 **Analysis.** The usual argument for optimism is that conflicts are rare
 enough that avoiding lock overhead wins. Under this workload it fails, because

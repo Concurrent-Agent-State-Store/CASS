@@ -200,13 +200,18 @@ file.
 
 ## Conclusion
 
-<div class="big">Choose your concurrency control by the cost of a retry, not by the expected conflict rate.</div>
+<div class="big">A retry does not cost microseconds. It costs a whole inference.</div>
 
-For an LLM agent a retry throws away the inference, so optimism stops paying
-long before conflicts become common.
+At a 5-second think step OCC throws away **38 seconds of reasoning for every
+write it lands**, while locking throws away none and commits **1.14x** faster.
+The textbook rule says optimism wins while conflicts stay rare. Here it stops
+paying long before they are common.
 
-But locking only works while an agent can finish thinking inside one lease
-lifetime. Cross that line and it stops dead, correctly and silently.
+**Locking is not a free win either.** Our lease ceiling is 20 s, so at a
+30-second think step no agent finishes inside one lease. Locking commits
+**nothing for 105 minutes**, and the checker still reports PASS.
 
-**The design rule has two parts.** Use leases, and size the lease for your
-slowest expected inference, not your median one.
+**Two things we would tell the next team.** Size the lease for your slowest
+inference, not your median one. And measure discarded reasoning directly,
+because throughput and conflict rate both look healthy right up to the point
+the store stops committing.

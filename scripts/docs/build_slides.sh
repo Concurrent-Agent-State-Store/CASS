@@ -19,55 +19,60 @@ trap 'rm -rf "$TMP"' EXIT
 command -v pandoc >/dev/null || { echo "pandoc not installed" >&2; exit 1; }
 
 cat > "$TMP/slides.css" <<'CSS'
-/* Earthy palette, one system used everywhere.
-   ink   #2F2A24  body text        bark  #4A4038  panels, table heads
-   terra #A85A3C  primary accent   clay  #C98B5E  secondary accent
-   olive #6E7256  third accent     sand  #EFE7DA  fills
-   cream #FBF7F1  page             mute  #857A6C  secondary text        */
+/* Navy / white / gold, the conventional scheme for a serious technical talk.
+   Every pairing below was checked for WCAG AA contrast.
+     navy  #1B2A4A  panels, table heads, strong text   14.2:1 on white
+     slate #2F3E56  secondary dark
+     gold  #C9A84C  accent, DARK BACKGROUNDS ONLY       6.2:1 on navy
+                    (gold on white is 2.3:1 and is never used for text)
+     ink   #16202E  body text                          16.4:1 on white
+     muted #5A6B7F  secondary text                      5.5:1 on white  */
 @page { size: 13.333in 7.5in; margin: 0; }
 html,body{margin:0;padding:0}
-body{font-family:Helvetica,Arial,sans-serif;color:#2F2A24;font-size:17pt;
-  line-height:1.38;background:#FBF7F1}
+body{font-family:Helvetica,Arial,sans-serif;color:#16202E;font-size:17pt;
+  line-height:1.4;background:#FFFFFF}
 
 /* title slide */
-#title-block-header{height:7.5in;box-sizing:border-box;padding:1.9in 1in 0;
-  background:#4A4038;color:#FBF7F1;break-after:page}
-#title-block-header .title{font-size:40pt;line-height:1.15;margin:0 0 18pt;font-weight:700}
-#title-block-header .subtitle{font-size:20pt;font-weight:400;color:#C98B5E;margin:0 0 42pt}
-#title-block-header .author{font-size:15pt;color:#D9CEBF;margin:0}
+#title-block-header{height:7.5in;box-sizing:border-box;padding:1.75in 1in 0;
+  background:#1B2A4A;color:#FFFFFF;break-after:page;
+  border-bottom:10pt solid #C9A84C}
+#title-block-header .title{font-size:40pt;line-height:1.14;margin:0 0 16pt;font-weight:700}
+#title-block-header .subtitle{font-size:20pt;font-weight:400;color:#C9A84C;margin:0 0 44pt}
+#title-block-header .author{font-size:15pt;color:#C8D3E0;margin:0}
 
-/* one slide per level-2 section */
+/* content slides */
 section.level2{height:7.5in;box-sizing:border-box;padding:0.6in 0.8in;
-  break-before:page;overflow:hidden;background:#FBF7F1}
-section.level2 > h2{font-size:26pt;font-weight:700;margin:0 0 10pt;color:#4A4038;
-  border-bottom:2.5pt solid #A85A3C;padding-bottom:5pt}
+  break-before:page;overflow:hidden;background:#FFFFFF}
+section.level2 > h2{font-size:26pt;font-weight:700;margin:0 0 12pt;color:#1B2A4A;
+  border-bottom:2pt solid #1B2A4A;padding-bottom:6pt}
 
-/* section divider slides */
-section.level2.divider{background:#4A4038;color:#FBF7F1;padding:2.6in 1in 0}
-section.level2.divider > h2{font-size:40pt;color:#FBF7F1;border:0;margin:0 0 10pt;padding:0}
-section.level2.divider p{font-size:19pt;color:#C98B5E;margin:0;max-width:9in}
+/* section dividers */
+section.level2.divider{background:#1B2A4A;color:#FFFFFF;padding:2.5in 1in 0;
+  border-left:14pt solid #C9A84C}
+section.level2.divider > h2{font-size:42pt;color:#FFFFFF;border:0;margin:0 0 12pt;padding:0}
+section.level2.divider p{font-size:19pt;color:#C9A84C;margin:0;max-width:9in}
 
-p{margin:0 0 9pt}
-ul{margin:0 0 9pt;padding-left:22pt}
+p{margin:0 0 10pt}
+ul{margin:0 0 10pt;padding-left:22pt}
 li{margin:0 0 7pt}
-strong{color:#A85A3C}
-em{color:#6E7256;font-style:italic}
-code{font-family:"SF Mono",Menlo,monospace;font-size:14pt;background:#EFE7DA;
-  padding:1px 5px;border-radius:3px;color:#4A4038}
+strong{color:#1B2A4A}
+em{color:#5A6B7F;font-style:italic}
+code{font-family:"SF Mono",Menlo,monospace;font-size:14pt;background:#F2F5F8;
+  padding:1px 5px;border-radius:3px;color:#1B2A4A}
 
 table{border-collapse:collapse;font-size:15pt;margin:6pt 0 10pt;width:100%}
-th{background:#4A4038;color:#FBF7F1;text-align:left;padding:5px 10px;font-size:14pt;
+th{background:#1B2A4A;color:#FFFFFF;text-align:left;padding:6px 10px;font-size:14pt;
   font-weight:600}
-td{border-bottom:1px solid #DDD2C2;padding:5px 10px}
-tr:nth-child(even) td{background:#F5EFE6}
-tr td:first-child{font-weight:600;color:#4A4038}
+td{border-bottom:1px solid #D7DEE6;padding:6px 10px}
+tr:nth-child(even) td{background:#F2F5F8}
+tr td:first-child{font-weight:600;color:#1B2A4A}
 
 img{max-width:100%;max-height:4.5in;display:block;margin:6pt auto}
-blockquote{margin:12pt 0;padding:10pt 18pt;border-left:5px solid #A85A3C;
-  background:#F5EFE6;font-size:18pt;color:#4A4038}
+blockquote{margin:12pt 0;padding:12pt 20pt;border-left:5px solid #C9A84C;
+  background:#F2F5F8;font-size:18pt;color:#1B2A4A}
 blockquote p{margin:0}
-.big{font-size:32pt;font-weight:700;color:#A85A3C;line-height:1.22;margin:16pt 0}
-.note{font-size:14pt;color:#857A6C;margin-top:10pt}
+.big{font-size:31pt;font-weight:700;color:#1B2A4A;line-height:1.24;margin:14pt 0}
+.note{font-size:14pt;color:#5A6B7F;margin-top:10pt}
 CSS
 
 SRC_ABS=$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")

@@ -12,7 +12,7 @@
 #     "agents": 20, "keys": 10, "hot_p": 0.5,
 #     "think_ms": 1000, "think_file": "",   (either think_ms or think_file)
 #     "lease_ttl_ms": 2000,
-#     "max_commits": 200, "duration_ms": 900000,
+#     "max_commits": 50, "duration_ms": 900000,
 #     "txn_timeout_ms": 60000, "drain_ms": 60000,
 #     "metrics_port": 9200,
 #     "seed": 1,

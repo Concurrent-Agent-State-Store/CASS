@@ -2,7 +2,7 @@
   "name": "e1-think",
   "repeats": 3,
   "strategies": ["baseline", "occ", "locking"],
-  "base": {"agents": 20, "keys": 10, "hotKeyP": 0.5, "maxCommits": 200, "duration": "15m"},
+  "base": {"agents": 20, "keys": 10, "hotKeyP": 0.5, "maxCommits": 50, "duration": "15m"},
   "vary": [
     {"id": "think-0", "think": "0s"},
     {"id": "think-100ms", "think": "100ms"},

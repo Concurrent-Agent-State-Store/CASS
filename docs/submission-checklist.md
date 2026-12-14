@@ -15,10 +15,10 @@ the whole team.
 | component | marks | state |
 |---|---|---|
 | Code: repo + README, commit history showing per-member contribution | 5 | exists |
-| Project Management: design to final state, breakdown, who did what, problems hit | 5 | `docs/project-management.pdf`, 2 pages |
+| Project Management: design to final state, breakdown, who did what, problems hit | 5 | `docs/project-management.pdf`, 3 pages |
 | Experiments: PDF, **max 5 pages**, purpose / results / analysis per experiment | 10 | `docs/experiments.pdf`, 5 pages |
 | Community Engagement: Piazza post, see below | 5 | posted: https://piazza.com/class/mtjky38bxxi60o/post/1202 |
-| Presentation Slides: submit as PDF | - | `docs/slides.pdf`, 13 slides |
+| Presentation Slides: submit as PDF | - | `docs/slides.pdf`, 18 pages, of which 12 carry content |
 
 Experiments must state, for each experiment: the purpose and the tradeoff
 explored and the limitations of what was done; the results in detail with
@@ -64,7 +64,7 @@ component exists to create.
 | component | marks | state |
 |---|---|---|
 | Presentation: 10 min, during Dec 14-18 at the regular mock interview session | 5 | nothing to hand in |
-| Lessons Learned: PDF, **max 5 pages** | 5 | `docs/lessons-learned.pdf`, 2 pages |
+| Lessons Learned: PDF, **max 5 pages** | 5 | `docs/lessons-learned.pdf`, 3 pages |
 
 Lessons Learned is individual, not a team effort. It should cover what went
 wrong, why it went wrong, and how it would be handled next time, and should

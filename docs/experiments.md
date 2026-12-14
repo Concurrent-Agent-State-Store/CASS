@@ -169,8 +169,10 @@ Three seeds for baseline and OCC, one for locking. OCC's cost is 251.67 s of
 discarded reasoning per committed write (221.91, 264.92 and 268.18 across
 seeds, an 18.4% spread).
 
-That single `locking` run discards **105 minutes** of reasoning and commits
-nothing at all. Each strategy misses a different requirement.
+That `locking` run discards **96 minutes** of reasoning and commits nothing at
+all, the 5,782 s in the table above. The cell was run twice and the repeat
+agrees, at zero commits and 105 minutes. The scored attempt is quoted
+throughout. Each strategy misses a different requirement.
 
 - `baseline` makes full progress, wastes nothing, and is wrong. The checker
   fails it on lost updates, by design.

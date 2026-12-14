@@ -8,16 +8,16 @@ author: "Vaibhav Desai, Amulya Penikalapati, Boru Chen  ·  CS6650, Fall 2026"
 
 Why an agent holding state is not an ordinary client.
 
-## An agent holds state ten thousand times longer
+## An agent holds state orders of magnitude longer
 
 <div class="stats">
-<div class="stat"><span class="n">~10 µs</span><span class="l">a normal OLTP client holds a record between read and write</span></div>
+<div class="stat"><span class="n">microseconds</span><span class="l">a conventional OLTP client holds a record between read and write</span></div>
 <div class="stat accent"><span class="n">175 ms</span><span class="l">median for our own agent, measured over 101 real reasoning steps</span></div>
 </div>
 
 Two agents read the same key, both reason about it, and both write back. The
 second write silently destroys the first. That is the classic lost update, but
-the window is now four orders of magnitude wider.
+the window is now orders of magnitude wider.
 
 **The textbook rule says use optimistic concurrency control while conflicts
 are rare.** That rule quietly assumes a retry is cheap. For an agent it is not.
@@ -58,7 +58,7 @@ fault harness of 7 scenarios.
 <p><strong>Wasted reasoning time per committed write.</strong> Inference spent
 on attempts that never commit. Not throughput, not conflict rate, because a
 conflict that discards 30 seconds of thinking is not the same event as one
-that discards 200 microseconds.</p>
+that discards microseconds.</p>
 </div>
 </div>
 

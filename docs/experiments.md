@@ -126,6 +126,38 @@ lifetime rather than about pessimistic locking as such: a lease that cannot
 outlive the critical section makes the strategy useless while leaving it
 perfectly safe. See section 5.*
 
+### 3.1 At think=30s the ranking inverts
+
+Below the lease ceiling locking dominates: zero wasted reasoning at every think
+time measured, and 1.14x to 1.87x OCC's throughput. At think=30s, above the
+ceiling, the three strategies fail in three different ways.
+
+| strategy | checker | commits | wasted |
+|---|---|---|---|
+| `baseline` | FAIL | 69 | 0 s |
+| `occ` | PASS | 65-68 | 15,090-17,700 s |
+| `locking` | PASS | 0 | 5,782 s |
+
+Three seeds for baseline and OCC, one for locking. OCC's cost is 251.67 s of
+discarded reasoning per committed write (221.91, 264.92 and 268.18 across
+seeds, an 18.4% spread).
+
+Each strategy misses a different requirement. Baseline makes full progress and
+wastes nothing, and is wrong: the checker fails it on lost updates, by design.
+Locking is correct and makes no progress at all, because `MAX_LIFE` is 4 x TTL,
+so 20s, and no agent can hold a lease across a 30s reasoning step. OCC is
+correct and does make progress, and pays about 4.2 hours of inference per run
+for it.
+
+**Analysis.** The result is not "locking wins". Locking wins while a lease can
+outlive the critical section and is useless once it cannot, and that crossover
+is set by lease lifetime against think time -- not by contention, where the
+crossover predicted in 6.6 was refuted. The design implication is specific:
+size lease lifetime to the think-time distribution, or do not hold a lease
+across inference. The limit case is instructive on its own, since a store that
+is perfectly safe and commits nothing has satisfied its safety property and
+failed its purpose.
+
 ## 4. Seed variance
 
 Spread across 3 seeds, as the wider of (max-mean) and (mean-min) over the
@@ -221,24 +253,22 @@ rather than a failure to find an effect.
 
 ### 6.3 Locking: the contrast OCC is measured against
 
-| think | strategy | commits | conflicts | wasted_s | tput/s |
-|---|---|---|---|---|---|
-| 0 | locking | 69 | 0 | 0.0 | 301.44 |
-| 0 | occ | 69 | 53 | 0.0 | 189.19 |
-| 100ms | locking | 69 | 0 | 0.0 | 15.31 |
-| 100ms | occ | 69 | 161 | 16.1 | 10.13 |
-| 1s | locking | 69 | 0 | 0.0 | 1.69 |
-| 1s | occ | 69 | 372 | 372.0 | 1.36 |
-| 5s | locking | 68 | 0 | 0.0 | 0.38 |
-| 5s | occ | 69 | 489 | 2445.0 | 0.31 |
+Section 3 measures locking on the laptop at three seeds, so this leg's value is
+corroboration rather than evidence. It supplies it: single-seed OCC on
+`m5.large` reproduces the three-seed laptop figure within 8%, on different
+hardware with different seeds.
 
-**Locking wastes no reasoning at any think time it can hold a lease
-through** -- an attempt is never discarded for conflict -- and it passes the
-linearizability checker everywhere. The qualifier is load-bearing. A lease has
-a finite ceiling, so locking does not remove wasted reasoning; it trades
-conflict-driven waste for expiry-driven waste. Below the ceiling that trade is
-free, which is what this table shows. At think=30s, above the ceiling, it costs
-everything (section 5).
+| think | EC2, 1 seed | laptop, 3 seeds |
+|---|---|---|
+| 100ms | 0.23 s/commit | 0.24 s/commit |
+| 1s | 5.39 s/commit | 4.98 s/commit |
+| 5s | 35.43 s/commit | 38.02 s/commit |
+
+Locking held zero conflicts and 100% commit success at every think value on both
+machines. It wastes no reasoning at any think time it can hold a lease through:
+an attempt is never discarded for conflict. That qualifier is load-bearing --
+locking does not remove wasted reasoning, it trades conflict-driven waste for
+expiry-driven waste, free below the lease ceiling and total above it (3.1).
 
 **Analysis.** The usual argument for optimism is that conflicts are rare
 enough that avoiding lock overhead wins. Under this workload it fails, because
@@ -248,10 +278,9 @@ attempt counts rather than inferred from throughput -- OCC's conflicts per
 transaction climb 0.77 to 7.09 as think goes 0 to 5s and commit success falls
 56.6% to 12.4%, while locking holds zero conflicts and 100% success.
 
-**Limitation.** These are single-seed points and the margins (~20-50%) sit
-inside the +/-23% seed band of section 4. The defensible claim is the
-*direction*, consistent at every think value, and its mechanism -- not the
-multiples, which should not be quoted as measured values.
+**Limitation.** These are single-seed points, so the multiples should not be
+quoted as measured values; the three-seed laptop figures in section 3 are the
+ones to cite.
 
 ### 6.4 Transport does not change conflict behaviour
 

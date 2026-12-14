@@ -1,9 +1,7 @@
 # CASS: project management
 
 Concurrent Agent State Store. CS6650, final project. Twelve days of work, from
-2026-12-02 to 2026-12-13, across 119 commits by three contributors. Commit
-counts here and in section 3 exclude merge commits and cover every branch, as
-of 2026-12-13.
+2026-12-02 to 2026-12-13, by three contributors.
 
 ## 1. What we set out to build, and what we ended up with
 
@@ -73,13 +71,13 @@ having three strategies to compare at all. The checker (#8) and fault injection
 
 ## 3. Who did what
 
-Taken from the commit history rather than from recollection.
+Taken from the commit history and `git blame` rather than from recollection.
 
-| contributor | commits | principal areas |
-|---|---|---|
-| Vaibhav Desai | 100 | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), the experiment harness and the sweeps that produced the reported results (#12), EC2 deployment, plots, experiments report |
-| AmulyaP07-15 | 17 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), the experiment runner, experiment files and local target (`tools/sweep`, `config/experiments`, `scripts/experiments/run.sh` and `target_local.sh`, PR #34, part of #12, not the path used for the reported results), running the lost-update demo and the local cluster under locking (PR #33), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
-| BoruChen | 2 | real-LLM agent client and think-time measurement (#10), Prometheus and Grafana with a preloaded dashboard (#11) |
+| contributor | principal areas |
+|---|---|
+| Vaibhav Desai | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), the experiment harness and the sweeps that produced the reported results (#12), EC2 deployment, plots, experiments report |
+| AmulyaP07-15 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), the experiment runner, experiment files and local target (`tools/sweep`, `config/experiments`, `scripts/experiments/run.sh` and `target_local.sh`, PR #34, part of #12, not the path used for the reported results), running the lost-update demo and the local cluster under locking (PR #33), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
+| BoruChen | real-LLM agent client and think-time measurement (#10), Prometheus and Grafana with a preloaded dashboard (#11) |
 
 By files touched the division is nearly as clear: `tools/checker`,
 `internal/lease` and `results/faults` are predominantly Amulya's, at 2,534 of
@@ -88,11 +86,11 @@ By files touched the division is nearly as clear: `tools/checker`,
 `scripts/experiments`, `deploy/ec2` and `internal/workload` are Vaibhav's.
 `internal/node` is the one genuinely shared package, at 832 lines by Vaibhav
 against 733 by Amulya, which is what you would expect of the file where the
-storage node meets the locking strategy served from it. The two-commit count
-for Boru understates the contribution: the LLM think-time trace is the one
+storage node meets the locking strategy served from it. Volume is a poor guide to
+weight here. Boru's two areas are the smallest by line count and carry the one
 input in the entire project drawn from measured agent behaviour rather than
-chosen by us, and it
-appears in every think sweep as the `llm` point.
+chosen by us, the LLM think-time trace, which appears in every think sweep as
+the `llm` point.
 
 ## 4. Problems we hit
 

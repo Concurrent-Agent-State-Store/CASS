@@ -141,6 +141,9 @@ def chart_network(path):
     ax.set_xlabel("think step")
     ax.set_title("The wasted-time curve survives a real network",
                  fontweight="bold", loc="left", pad=22)
+    for i, (_, lap, ec2) in enumerate(NETWORK):
+        ax.text(i - w / 2, lap * 1.15, f"{lap:.2f}", ha="center", fontsize=9, fontweight="bold", color=TEAL)
+        ax.text(i + w / 2, ec2 * 1.15, f"{ec2:.2f}", ha="center", fontsize=9, fontweight="bold", color=RED)
     ax.text(0, 1.03, "OCC, same workload on both. think=0 is 0.00 on both and is not plotted",
             transform=ax.transAxes, color=GREY, fontsize=9)
     ax.legend(frameon=False, ncol=2, loc="upper left")

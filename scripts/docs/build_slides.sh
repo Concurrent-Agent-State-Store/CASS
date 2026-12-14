@@ -56,7 +56,7 @@ CSS
 SRC_ABS=$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")
 SRC_DIR=$(cd "$(dirname "$SRC")" && pwd)
 REPO_ROOT=$(cd "$SRC_DIR/.." && pwd)
-( cd "$TMP" && pandoc "$SRC_ABS" -s -c slides.css --embed-resources --section-divs \
+( cd "$TMP" && pandoc "$SRC_ABS" -f markdown-implicit_figures -s -c slides.css --embed-resources --section-divs \
     --resource-path=".:$SRC_DIR:$REPO_ROOT" -o deck.html )
 
 "$CHROME" --headless --disable-gpu --no-pdf-header-footer \

@@ -28,6 +28,7 @@ body{font-family:Helvetica,Arial,sans-serif;font-size:9.5pt;line-height:1.28;mar
 h1{font-size:15pt;margin:0 0 6pt}
 h2{font-size:11.5pt;margin:9pt 0 3pt}
 h3{font-size:10pt;margin:7pt 0 2pt}
+h2.exp{background:#0b4f6c;color:#fff;padding:3pt 7pt;font-size:12pt;margin:11pt 0 4pt}
 p{margin:0 0 4pt;text-align:justify}
 table{border-collapse:collapse;font-size:8.5pt;margin:3pt 0 5pt}
 th,td{border:1px solid #999;padding:1px 5px}
@@ -44,7 +45,7 @@ SRC_ABS=$(cd "$(dirname "$SRC")" && pwd)/$(basename "$SRC")
 # embed (a warning only) and the PDF renders without them.
 SRC_DIR=$(cd "$(dirname "$SRC")" && pwd)
 REPO_ROOT=$(cd "$SRC_DIR/.." && pwd)
-( cd "$TMP" && pandoc "$SRC_ABS" -s -c print.css --embed-resources \
+( cd "$TMP" && pandoc "$SRC_ABS" -f markdown-implicit_figures -s -c print.css --embed-resources \
     --resource-path=".:$SRC_DIR:$REPO_ROOT" -o doc.html )
 "$CHROME" --headless --disable-gpu --no-pdf-header-footer \
   --print-to-pdf="$OUT" "file://$TMP/doc.html" 2>/dev/null

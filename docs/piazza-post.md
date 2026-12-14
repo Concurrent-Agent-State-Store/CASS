@@ -94,76 +94,51 @@ Sawant) https://piazza.com/class/mtjky38bxxi60o/post/1198
 Similarities: Both compare concurrency-control strategies on a contended
 resource and check an invariant after every run. Their naive strategy
 over-enrolled in all 13 runs; our `baseline` fails the linearizability checker
-at every think step. Both of us also hit a strategy ranking that reversed
-between conditions.
+at every think step.
 
-Differences: Their transactions are short, so they can make a seat claim one
-atomic SQL statement. We cannot, because our critical section contains the
-inference. Their locking holds a row for the length of a request; ours has to
-renew a lease while an agent thinks, which is what eventually breaks it.
+Differences: Their transactions are short, so a seat claim fits in one atomic
+SQL statement. Ours cannot, because our critical section contains the
+inference.
 
-What we learned: Their ranking reversed between laptop and AWS, and they could
-not pin down the cause because the strategies ran in a fixed order. Ours
-reversed too, but we could name the mechanism (the lease ceiling). Their result
-is a useful warning for us, because our 30 s cells were run on a laptop only.
-We should check whether the inversion point moves on EC2.
+What we learned: Their strategy ranking reversed between laptop and AWS and
+they could not say why, since the strategies ran in a fixed order. Ours
+reversed too, but we could name the cause. Our 30 s runs were laptop-only, so
+we should check whether the inversion point moves on EC2.
 
 **2. PixelCanvas** (Xiang Li, Alexandra Descoteaux, William Beeker)
 https://piazza.com/class/mtjky38bxxi60o/post/1192
 
-Similarities: Both projects implement more than one concurrency strategy behind
-the same API and then compare them under load, instead of arguing for one on
-paper. Theirs are a global sequencer using a Redis sequence number, and
-last-writer-wins with Lamport clocks. Ours are `baseline`, `occ` and
-lease-based locking. Both of us also keep an append-only log of every change,
-theirs so an admin can roll the canvas back, ours as a write-ahead log on each
-node.
+Similarities: Both implement several concurrency strategies behind one API and
+compare them under load. Theirs are a global sequencer and last-writer-wins
+with Lamport clocks; ours are `baseline`, `occ` and lease-based locking.
 
-Differences: Their conflicting writes are cheap to lose, so last-writer-wins is
-a genuine option for them. A discarded pixel costs a user almost nothing. Our
-discarded write costs whatever the agent spent thinking, which is 251.67 s per
-commit at a 30-second think step, so we can never drop a write and call the
-conflict resolved. Their ordering is also decided centrally in Redis. Ours is
-decided by the strategy running at each node, because the thing that really
-needs ordering is not the write but the reasoning that produced it.
+Differences: A lost pixel costs a user almost nothing, so last-writer-wins is a
+real option for them. A lost write costs us 251.67 s of reasoning at a 30 s
+think step, so we can never drop one and call the conflict resolved.
 
-What we learned: They state the rule plainly, that how much a lost write costs
-should decide how much conflict machinery a system needs. They arrive at it
-from the cheap end and conclude a simple sequencer is enough. We arrived at the
-same rule from the expensive end and concluded the opposite, that leases are
-worth paying for. Seeing both halves made us rewrite our own claim. Our result
-is not "locking beats OCC". It is that the price of a discarded attempt decides
-the whole design, and we happen to have measured the case where that price is
-unusually high.
+What we learned: They say how much a lost write costs should decide how much
+conflict machinery a system needs, and conclude a simple sequencer is enough.
+We reached the same rule from the expensive end. That reframed our claim. It is
+not that locking beats OCC, it is that the price of a discarded attempt decides
+the design.
 
 **3. AI F1 Pit Wall** (Dhruv, Karthik, Rohil)
 https://piazza.com/class/mtjky38bxxi60o/post/1195
 
-Similarities: Both projects measure work that is worthless unless it finishes
-inside a window. Their Monte Carlo replan has to publish before the next lap
-starts; our agent has to commit before its lease expires. Both of us therefore
-report waste directly instead of reporting throughput alone. They count the
-replans that missed the lap, and we count reasoning time spent on attempts that
-never commit. Both also put an LLM on a path with a timeout and a fallback.
+Similarities: Both measure work that is worthless unless it finishes inside a
+window. Their replan must publish before the next lap; our agent must commit
+before its lease expires. Both report waste directly instead of throughput
+alone.
 
-Differences: Their deadline is external and set by the race. Ours is a
-parameter we chose, four times `LEASE_TTL_MS`. So they can only shed work to
-fit the deadline, while we can also resize the lease. Their coordinator is a
-single task holding state in memory, and replacing it on Fargate lost 38 of 95
-decisions. Our state sits on three nodes with a write-ahead log, so the
-equivalent failure is covered by our storage-restart scenario instead.
+Differences: Their deadline is fixed by the race, so they can only shed work to
+fit it. Ours is a parameter we chose, four times `LEASE_TTL_MS`, so we can also
+resize the lease.
 
 What we learned: Their fix is to skip a replan whose window is shorter than one
-round of jobs. That is admission control on exactly the quantity that defeated
-us, which is work that cannot finish in time. We have no such check. Our
-locking agents take a lease, renew it 540,912 times, and abandon anyway. A test
-at acquire time, refusing to start when the expected think time exceeds the
-remaining lease, would turn our silent zero-commit run into an explicit
-refusal. That is the clearest single improvement any other team's post has
-given us. Their autoscaling reacting in about 5 minutes to a spike lasting 1 to
-2 minutes is also the same failure shape as our 20-second lease against a
-30-second think step: a timing constant chosen without reference to the real
-timescale of the work.
+round of jobs, which is admission control on exactly the thing that defeated
+us. Our agents take a lease, renew it 540,912 times, and abandon anyway.
+Refusing to start when the expected think time exceeds the remaining lease
+would turn our silent zero-commit run into an explicit refusal.
 
 One tip for anyone measuring a system like this. Four separate bugs in our
 own plotting tool each produced a believable number instead of an error. The

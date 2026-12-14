@@ -36,13 +36,16 @@ Every run is checked by a linearizability checker.
 
 ## How we measured it
 
-Four experiments, run locally and on EC2.
+Two experiments and a network leg, run locally and on EC2.
 
 - **E1** think-time sweep: 6 think values x 3 strategies x 3 seeds
 - **E2** contention grid: 7 points, agents 5 to 50, keys 10 to 1000, 3 seeds
-- **E3** correctness: the checker ran on **all 139 runs**, not just at the end
-- **E4** faults: 7 scenarios, agent crash, lost response, rogue renewer,
-  storage restart, against both OCC and locking
+- **Network leg** same-AZ VPC against loopback, to test whether the result is
+  an artefact of one machine
+
+Under all three: a linearizability checker on **every run**, and a fault
+harness of 7 scenarios (agent crash, lost response, rogue renewer, storage
+restart) against both OCC and locking.
 
 Our headline metric is not throughput. It is **wasted reasoning time per
 committed write**: inference spent on attempts that never commit.

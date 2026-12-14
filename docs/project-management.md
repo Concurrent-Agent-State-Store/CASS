@@ -18,12 +18,15 @@ What changed was scope, in both directions.
 
 **What grew.** The original plan had one correctness check at the end. It
 became `tools/checker`, a history-based linearizability checker that runs after
-every single experiment -- 139 runs carry a `checker.json` -- because once the
+every single experiment run, because once the
 first lost update appeared in baseline it was obvious that a strategy's
 *correctness* and its *performance* had to be measured in the same run or the
-comparison meant nothing. That turned into its own graded experiment (E3). The
-fault-injection work (E4) likewise grew from an afterthought into seven
-scenarios with their own harness.
+comparison meant nothing. It is not a separate experiment, it is a gate every
+run passes through, and every collected run carries a `checker.json`. The
+fault-injection work likewise grew from an afterthought into seven scenarios
+with their own harness under `scripts/faults/`, reported in
+`results/faults/`, which is a test harness rather than one of the measured
+experiments.
 
 **What shrank.** Runs use 50 commits rather than the planned 200. At a 30-second
 think step a 200-commit run cannot finish inside any workable budget, and the
@@ -69,8 +72,8 @@ Taken from the commit history rather than from recollection.
 
 | contributor | commits | principal areas |
 |---|---|---|
-| Vaibhav Desai | 86 | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), experiment harness and all four experiments (#12), EC2 deployment, plots, experiments report |
-| AmulyaP07-15 | 19 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
+| Vaibhav Desai | 86 | storage node and OCC (#2), sharding (#3), WAL dedup (#4), workload generator (#5), the experiment harness and the sweeps that produced the reported results (#12), EC2 deployment, plots, experiments report |
+| AmulyaP07-15 | 19 | lease manager (#6), locking strategy and serving it from the storage node (#7), history checker (#8), fault-injection scenarios and `faultstats` (#9), the experiment runner, experiment files and local target (`tools/sweep`, `config/experiments`, `scripts/experiments/run.sh` and `target_local.sh`, PR #34, part of #12, not the path used for the reported results), running the lost-update demo and the local cluster under locking (PR #33), mock server strict-parsing and `ttlMs` overflow fixes (#1) |
 | BoruChen | 2 | real-LLM agent client and think-time measurement (#10), Prometheus and Grafana with a preloaded dashboard (#11) |
 
 By files touched, the division is equally clear: `tools/checker`,

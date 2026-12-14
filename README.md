@@ -4,6 +4,22 @@ A sharded key-value store that compares three concurrency strategies (baseline, 
 
 The frozen cross-component contract is [docs/api.md](docs/api.md). Every node, every client, and every language implementation builds against it. Where this README and that document disagree, the contract wins.
 
+## Graded components
+
+Every graded component of the CS6650 final project, and where to find it.
+
+| component | marks | where |
+|---|---|---|
+| **Code** | 5 | This repository. Architecture and design below, [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, and the history across 15 issues and 24 merged pull requests from four contributors. The experiment code is `scripts/experiments/`, `config/experiments/`, `tools/plots/`, `tools/checker/` and `internal/workload/`. |
+| **Project Management** | 5 | [docs/project-management.pdf](docs/project-management.pdf), 2 pages. Design to final state, how the work was broken down, who did what, and the problems hit. Source: [docs/project-management.md](docs/project-management.md). |
+| **Experiments** | 10 | [docs/experiments.pdf](docs/experiments.pdf), 4 pages. Purpose, tradeoff, results, analysis and limitations for each experiment. Source: [docs/experiments.md](docs/experiments.md), method notes in [docs/methods.md](docs/methods.md). Collected data under `results/experiments/` and `results/plots/`. The EC2 leg's raw runs are on branch `claude/ec2-deploy-c09cf8`. |
+| **Community Engagement** | 5 | Piazza post [1202](https://piazza.com/class/mtjky38bxxi60o/post/1202), which carries the experiments report and links three related final projects. Draft source: [docs/piazza-post.md](docs/piazza-post.md). |
+| **Presentation Slides** | - | [docs/slides.pdf](docs/slides.pdf), 13 slides. Source: [docs/slides.md](docs/slides.md). |
+
+Also submitted: [docs/lessons-learned.pdf](docs/lessons-learned.pdf), 2 pages.
+[docs/submission-checklist.md](docs/submission-checklist.md) tracks these
+against the Canvas requirements.
+
 ## What this is
 
 AI agents increasingly share state: several agents editing the same record, the same counter, the same document. Unlike ordinary clients, an agent's "transaction" contains a think step, model inference, between reading a value and writing it back. That changes the economics of concurrency control, because a conflict does not just cost a retry, it throws away inference time that was already paid for. How long that step actually runs is an empirical question, and our own trace answers it more modestly than this framing first assumed: a median of 175 ms over 101 real reasoning steps. The sweeps in `docs/experiments.md` therefore treat 1 s, 5 s and 30 s as a parameter sweep into slower reasoning, not as typical, and label conclusions drawn there accordingly.

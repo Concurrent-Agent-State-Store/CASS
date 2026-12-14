@@ -46,8 +46,8 @@ A linearizability checker runs against every run's history, and a
 ### 2.1 The LLM trace
 
 Think times labelled `llm` are sampled from 101 real OCC-agent reasoning
-steps (`results/llm/occ/think-times.json`): min 118ms, **median 175ms**, p95
-227ms, max 303ms.
+steps (`results/llm/occ/think-times.json`): min 118ms, **median 175ms**,
+mean 179ms, p95 227ms, max 303ms. Figures label the trace by its mean.
 
 This is worth stating plainly because it contradicts the project's own
 framing. The README motivates CASS with agents that spend "seconds of model
@@ -82,8 +82,11 @@ attempt-level events; `w/commit` is wasted seconds per successful commit.
 | 5s | locking | 3 | 0 | 0.0 | 0.00 | 0.33 | 0.32-0.33 |
 | 30s | baseline | 3 | 0 | 0.0 | 0.00 | 0.70 | 0.70-0.70 |
 
-All figures are produced by `tools/plots` over the results tree, so they are
-reproducible from the committed data: `plots -results results/experiments/e1`.
+Every figure here is reproducible from the committed data. The per-strategy
+sweep figures under `results/plots/` come from `tools/plots`
+(`plots -results results/experiments/e1`); Figures 1 and 2 are drawn by
+`scripts/docs/plot_report.py`, which reads the same aggregates and, for the
+think=30s point, the run histories directly.
 Throughput counts commits after a 10% warm-up trim, over the window those
 kept commits occupy, anchored at the last dropped commit so that every
 counted commit completes inside it. Measuring the trimmed
@@ -117,13 +120,14 @@ collected E1 set that is 18 `baseline` runs failing, and 15 `occ` plus 15
 the speed of discarding other agents' writes. It is included as the control
 that shows what correctness costs, not as a candidate.
 
-![Wasted reasoning per committed write, by strategy and think time. Laptop, 3
-seeds. Baseline and locking sit on zero at every think time plotted; OCC's cost
-rises with the reasoning step it has to re-run.](../results/plots/e1/wasted.svg)
+![Wasted reasoning per committed write under OCC, log scale. Laptop, 3 seeds
+at every point. Baseline and locking record zero at every point and are not
+drawn.](assets/wasted-deck.svg)
 
-*Figure 1. The headline result. Baseline and locking are indistinguishable
-from the axis across the plotted range: neither discards a reasoning step at
-think times up to 5s or on the LLM trace. Locking is not plotted at think=30s,
+*Figure 1. The headline result, OCC on a log scale across five think steps.
+Baseline and locking record zero at every point and are not drawn: neither
+discards a reasoning step at think times up to 5s or on the LLM trace. The 30s
+point is OCC's 251.67 s per commit over three seeds. Locking is not plotted at think=30s,
 and there it is emphatically not zero -- a single run discards 96 minutes of
 reasoning and commits nothing, because the lease ceiling is shorter than the
 think step. That is the sharpest result here, and it is an argument about lease
@@ -386,18 +390,14 @@ spread; the rest are directionally consistent and individually unresolved.
 
 What survives needs no error bar, because `max_commits` fixes the numerator:
 
-| point | locking success | occ success | occ conflicts |
-|---|---|---|---|
-| agents=5 | 1.000 | 0.429 | 72 |
-| hot_p=0 | 1.000 | 0.426 | 93 |
-| keys=1000 | 1.000 | 0.192 | 291 |
-| hot_p=0.5 (default) | 1.000 | 0.165 | 348 |
-| agents=50 | 1.000 | 0.119 | 735 |
-| hot_p=0.9 | 1.000 | 0.103 | 602 |
-| keys=1 | 1.000 | 0.099 | 625 |
+![Commit success by contention point. Locking is 1.000 at all seven; OCC runs
+from 0.429 down to 0.099, with its conflict count above each bar.](assets/e2-success.svg)
+
+*Figure 2. Commit success across the contention grid, the seed-independent
+separation between the strategies.*
 
 **Locking records exactly zero conflicts and exactly 1.000 commit success at
-all seven points.** It never discards work; it waits. OCC completes 9.9% to
+all seven points** (Figure 2). It never discards work; it waits. OCC completes 9.9% to
 42.9% of the attempts it starts, and the remainder is reasoning thrown away.
 That is the cleanest separation between the strategies here, it is
 seed-independent, and it is what section 3's metric measures directly.

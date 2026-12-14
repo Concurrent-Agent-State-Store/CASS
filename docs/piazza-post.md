@@ -79,13 +79,6 @@ Main results:
   storage restart, against both OCC and locking. The checker ran on all 139
   runs, not only at the end.
 
-We also predicted a contention crossover and had to withdraw it. OCC led
-locking at 5 agents, so we wrote down what would falsify the claim: OCC should
-lead at 1000 keys too. It did not. Our key picker returns one hot key with
-probability `hot_p`, so at `hot_p=0.5` half of all accesses hit that key no
-matter how many keys exist. At three seeds the 5-agent point turned out to be
-sign-unstable rather than a real win.
-
 Three projects most like ours:
 
 **1. Course Registration System** (Suyash Muley, Santosh Sunkara, Sameep

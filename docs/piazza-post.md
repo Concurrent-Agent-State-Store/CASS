@@ -14,14 +14,16 @@ CASS: what a 30-second "think" step does to optimistic concurrency control
 
 ## Body
 
-We built CASS, a sharded key-value store, to answer one question. What happens
-to concurrency control when the client holds state across seconds of LLM
-inference instead of microseconds of compute? We compared three strategies
-under a workload of agents that read, think, then write: no concurrency
-control (`baseline`), OCC, and lease-based locking.
+We built CASS, a sharded key-value store. We wanted to answer one question.
+Normal clients hold state for microseconds. An LLM agent holds it for seconds,
+because it is waiting on inference. Does that change which concurrency control
+you should pick?
 
-**The headline.** Wasted reasoning time per committed write, as the think step
-grows:
+We tested three strategies on a workload of agents that read, think, then
+write: no concurrency control (`baseline`), OCC, and lease-based locking.
+
+**The headline.** Here is the wasted reasoning time per committed write, as the
+think step grows:
 
 | think step | wasted reasoning per commit |
 |---|---|
@@ -30,57 +32,62 @@ grows:
 | 1 s | 4.98 s |
 | 5 s | 38.02 s |
 
-The usual argument for optimism is that conflicts are rare enough that
-avoiding lock overhead wins. That argument breaks here, and the reason is
-simple once you say it out loud. A retried transaction re-runs the whole
-reasoning step. OCC pays for contention in units of think time, and locking
-pays in units of lease wait. So the headline result is really a statement about
-what a retry costs. That cost is a property of the work being protected, not of
-the protocol.
+People usually defend optimism like this: conflicts are rare, so skipping lock
+overhead wins. That does not hold here. The reason is simple. When OCC refuses
+a commit, the agent has to think again from scratch. The retry does not cost a
+few microseconds. It costs the whole reasoning step.
 
-**The number we trust most is not throughput.** Across a 7-point contention
-grid at three seeds, locking records exactly zero conflicts and exactly 1.000
-commit success at every point. It never discards work, it waits. OCC completes
-between 9.9% and 42.9% of the attempts it starts. Because the commit target is
-fixed, those figures need no error bar. Most of our throughput margins, by
-contrast, sat inside run-to-run noise at a single seed.
+So OCC pays for contention in think time. Locking pays in lease wait. The
+result is not really about the protocols. It is about how expensive a retry is,
+and that depends on the work you are protecting.
 
-**A prediction we wrote down and then had to withdraw.** When OCC led locking
-at 5 agents, we predicted a contention crossover, and we recorded in advance
-what would falsify it: OCC should also lead at 1000 keys. It did not. Locking
-led there by the largest margin on the curve. The mistake was in our premise.
-Our key picker returns a single hot key with probability `hot_p`, so at
-`hot_p=0.5` half of all accesses hit one key no matter how many keys exist.
-Raising the key count 100-fold diluted only the uniform half, which was never
-the bottleneck. At three seeds the 5-agent point turned out to be sign-unstable
-rather than a real win, and no point in the grid shows OCC ahead once measured
-three times.
+**Our best number is not throughput.** We ran a 7-point contention grid at
+three seeds. Locking had exactly zero conflicts at every point. Its commit
+success was exactly 1.000 at every point. It never throws work away. It waits
+instead. OCC finished between 9.9% and 42.9% of the attempts it started.
 
-**Two things that surprised us.**
+Those figures need no error bar, because the commit target is fixed. Our
+throughput numbers were weaker. Most of those margins were smaller than the
+noise between runs at one seed.
 
-*Correctness can hold while nothing works.* At a 30-second think step against a
-20-second lease ceiling, our locking agents acquired 295 leases, renewed them
-successfully 540,912 times, and attempted zero commits. The linearizability
-checker passes that run: `committed: 0, abandoned: 20, pass: true`. The store
-is provably correct while completing no work at all. That is about as clean a
-split between safety and liveness as we could have asked for, and it is the
-concrete reason we track abandonment separately from the checker result.
+**We made a prediction and had to withdraw it.** OCC led locking at 5 agents.
+We thought this was a contention crossover. We wrote down what would prove us
+wrong: OCC should lead at 1000 keys too. It did not. Locking led there by the
+biggest margin on the curve.
 
-*Serialisation reduces variance.* Locking's throughput spread runs inverse to
-contention: 0.1% at the most contended point, 50.7% at the least. When waiting
-is total the schedule is forced, so the duration is near-deterministic. When
-there is slack, convoying either happens or it does not. OCC stays at 6% to 19%
-everywhere, because it tracks a conflict rate, and a rate is statistical. We
-did not predict this, and we think it may matter more to a system designer than
-the throughput ratio does.
+Our premise was wrong. Our key picker returns one hot key with probability
+`hot_p`. At `hot_p=0.5`, half of all accesses hit that single key. The number
+of keys does not matter. Raising keys from 10 to 1000 only spread out the other
+half, and that half was never the bottleneck. We then ran all three seeds. The
+5-agent point was sign-unstable, not a real win. No point in the grid shows OCC
+ahead once you measure it three times.
 
-Full report attached (5 pages). Method notes are in `docs/methods.md` in the
-repo, including four bugs in our own plotting tool that each produced a
-plausible number instead of an error.
+**Two things surprised us.**
 
-Happy to answer questions. We are also genuinely interested in how teams who
-ran throughput-oriented workloads found the OCC and locking balance. We suspect
-our result inverts for short transactions.
+*A store can be correct and still do nothing.* We ran locking with a 30-second
+think step and a 20-second lease ceiling. The agents acquired 295 leases. They
+renewed them 540,912 times, successfully. They attempted zero commits. The
+linearizability checker passes that run: `committed: 0, abandoned: 20,
+pass: true`. The store is provably correct and gets no work done. This is why
+we track abandonment separately from the checker result. A passing checker does
+not mean the system works.
+
+*Serialising requests makes runs more predictable.* Locking's throughput spread
+is 0.1% at the most contended point and 50.7% at the least. That is backwards
+from what you might expect. When every agent has to wait, the order is forced,
+so every run takes about the same time. When there is slack, convoying
+sometimes happens and sometimes does not. OCC stays between 6% and 19%
+everywhere. It depends on a conflict rate, and rates are noisy. We did not
+predict this. We think it may matter more to a system designer than the
+throughput ratio does.
+
+The full report is attached (5 pages). Method notes are in `docs/methods.md` in
+the repo. They include four bugs in our own plotting tool. Each one printed a
+believable number instead of an error.
+
+Happy to answer questions. We would also like to hear from teams who ran
+throughput-oriented workloads. How did OCC and locking compare for you? We
+expect our result to flip when transactions are short.
 
 ---
 
@@ -98,4 +105,4 @@ in:
 Good candidates to look for: a team that built a store with configurable
 concurrency control (a direct comparison), a team that measured a latency or
 throughput tradeoff under contention (same axis, different workload), and a
-team whose clients are fast rather than slow (our result should invert).
+team whose clients are fast rather than slow (our result should flip).

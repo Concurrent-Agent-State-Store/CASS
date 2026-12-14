@@ -174,14 +174,19 @@ Grafana is at `http://127.0.0.1:3000` (anonymous viewer access on) and Prometheu
 go test -race ./...
 ```
 
-### What is not wired up yet
+### Current limitations
 
-The quickstart is honest about the current state of `main`:
+Three things to know before you rely on the quickstart:
 
-- **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. `scripts/cluster_local.sh locking` starts a locking cluster, and `cmd/clusterdemo` and `scripts/demo_cluster.sh` run the demo under locking too. The single-node `scripts/demo_lost_update.sh` still shows only baseline and occ.
-- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. The fault-injection scripts in `scripts/faults/` (issue #9) run it after every scenario; for an ordinary run, use it by hand as in step 6 above.
 - **Deduplication requires `--data-dir`.** Without it a node runs in memory with no WAL and no dedup. `scripts/cluster_local.sh` always passes one.
-- **The experiment sweeps are run (issue #12).** The commands in this quickstart are local only, but the sweeps themselves are collected and committed: 48 completed E1 runs under `results/experiments/e1`, plus an EC2 leg on two `m5.large` whose raw runs sit on branch `claude/ec2-deploy-c09cf8`. `docs/experiments.md` reports both. The local harness is `scripts/experiments/`; the EC2 harness (`deploy/ec2/`) lives on that same branch, not here.
+- **`scripts/demo_lost_update.sh` shows only baseline and occ.** It is the single-node demo. For locking, use `scripts/cluster_local.sh locking`, `cmd/clusterdemo` or `scripts/demo_cluster.sh`.
+- **The commands above are local only.** They start a cluster on loopback. The sweeps that produced the report are a separate harness; see below.
+
+### Where the rest lives
+
+- **Locking and fencing** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it.
+- **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. The fault-injection scripts in `scripts/faults/` (issue #9) run it after every scenario; for an ordinary run, use it by hand as in step 6 above.
+- **The experiment sweeps** (issue #12) are collected and committed: 48 completed E1 runs under `results/experiments/e1`, plus an EC2 leg on two `m5.large` whose raw runs sit on branch `claude/ec2-deploy-c09cf8`. `docs/experiments.md` reports both. The local harness is `scripts/experiments/`; the EC2 harness (`deploy/ec2/`) is on that same branch, not here.
 
 ## Use CASS from your own agents
 
@@ -252,7 +257,7 @@ For the comparison to be fair, hold these constant across strategies: `--agents`
 
 Fault injection for issue #9 is built in: `--crash-agent-after` stops agent 0 inside a transaction, holding its lease under locking and between read and commit under OCC (if the time passes between transactions, the agent starts one more and stops at its first check). `--rogue-renewer` (locking only) makes agent 0 renew its lease forever without committing, to exercise the max-lifetime cap; it starts before the other agents so it holds the key first, and when the node answers `expired` it logs `lease_expired`, abandons, and starts again. They are mutually exclusive. The storage node's `--drop-response-prob` loses commit replies. `scripts/faults/run_all.sh` runs every scenario and `tools/faultstats` measures them; see docs/plan-9-faults.md.
 
-The sweeps are issue #12. `scripts/experiments/run.sh config/experiments/smoke.json` runs a small sweep on a local cluster: every run starts from empty data dirs, is checked with `tools/checker`, and gets its own folder under `results/`. Rerunning it skips runs already done, so a sweep cut off halfway picks up where it stopped. `config/experiments/e1.json` and `e2.json` define E1 and E2; see docs/plan-12-experiments.md. The EC2 deployment and the plots are still to come.
+The sweeps are issue #12. `scripts/experiments/run.sh config/experiments/smoke.json` runs a small sweep on a local cluster: every run starts from empty data dirs, is checked with `tools/checker`, and gets its own folder under `results/`. Rerunning it skips runs already done, so a sweep cut off halfway picks up where it stopped. `config/experiments/e1.json` and `e2.json` define E1 and E2; see docs/plan-12-experiments.md. Both have been run: the collected results are under `results/experiments/`, the aggregates and figures `tools/plots` produced from them are under `results/plots/`, and `docs/experiments.md` reports the analysis. The EC2 leg ran on two `m5.large`; its raw runs and harness are on branch `claude/ec2-deploy-c09cf8`.
 
 ## Contributing
 

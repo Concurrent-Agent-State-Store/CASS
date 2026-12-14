@@ -6,7 +6,7 @@ The frozen cross-component contract is [docs/api.md](docs/api.md). Every node, e
 
 ## What this is
 
-AI agents increasingly share state: several agents editing the same record, the same counter, the same document. Unlike ordinary clients, an agent's "transaction" contains a long think step, often seconds of model inference, between reading a value and writing it back. That changes the economics of concurrency control, because a conflict does not just cost a retry, it throws away inference time that was already paid for.
+AI agents increasingly share state: several agents editing the same record, the same counter, the same document. Unlike ordinary clients, an agent's "transaction" contains a think step, model inference, between reading a value and writing it back. That changes the economics of concurrency control, because a conflict does not just cost a retry, it throws away inference time that was already paid for. How long that step actually runs is an empirical question, and our own trace answers it more modestly than this framing first assumed: a median of 175 ms over 101 real reasoning steps. The sweeps in `docs/experiments.md` therefore treat 1 s, 5 s and 30 s as a parameter sweep into slower reasoning, not as typical, and label conclusions drawn there accordingly.
 
 **Research question:** when concurrent agents read, think, and write shared state, how do optimistic and pessimistic concurrency control compare, not only in throughput and latency but in *wasted reasoning time*?
 
@@ -181,7 +181,7 @@ The quickstart is honest about the current state of `main`:
 - **`--strategy locking` runs on the real storage node** (issue #7, PR #25). With `--data-dir` the fencing generation is durable across a restart: the epoch is read from the WAL and bumped on every start, so a lease handed out after a crash always outranks one from before it. `scripts/cluster_local.sh locking` starts a locking cluster, and `cmd/clusterdemo` and `scripts/demo_cluster.sh` run the demo under locking too. The single-node `scripts/demo_lost_update.sh` still shows only baseline and occ.
 - **The history-based checker is `tools/checker`** (issue #8, PR #26). It reads a run's history files and, when given, each node's WAL dump, and reports PASS, FAIL or SKIP for each correctness check. The fault-injection scripts in `scripts/faults/` (issue #9) run it after every scenario; for an ordinary run, use it by hand as in step 6 above.
 - **Deduplication requires `--data-dir`.** Without it a node runs in memory with no WAL and no dedup. `scripts/cluster_local.sh` always passes one.
-- **EC2 deployment and the experiment sweeps are issue #12.** The commands here are local only.
+- **The experiment sweeps are run (issue #12).** The commands in this quickstart are local only, but the sweeps themselves are collected and committed: 48 completed E1 runs under `results/experiments/e1`, plus an EC2 leg on two `m5.large` whose raw runs sit on branch `claude/ec2-deploy-c09cf8`. `docs/experiments.md` reports both. The local harness is `scripts/experiments/`; the EC2 harness (`deploy/ec2/`) lives on that same branch, not here.
 
 ## Use CASS from your own agents
 

@@ -1,7 +1,10 @@
 #!/bin/bash
 # Iterate a config file and run each experiment configuration.
 # Resumable: skips a dir only if DONE or SKIP exists; retries anything else.
-# NEEDS_RETRY triggers one automatic retry at 10x txn-timeout and 2x duration.
+# NEEDS_RETRY triggers exactly one retry, running the configuration as
+# declared and bounded by its own duration plus drain. If that retry does not
+# produce a DONE, the config is terminal: a DONE is written recording the
+# abandonment and why, so no later resume picks it up again.
 #
 # Usage:
 #   scripts/experiments/sweep.sh CONFIG_FILE          # run everything that is not DONE/SKIP

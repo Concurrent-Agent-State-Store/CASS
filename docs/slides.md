@@ -1,6 +1,6 @@
 ---
-title: "CASS: concurrency control when the client thinks for 30 seconds"
-subtitle: "A sharded key-value store for multi-agent workloads"
+title: "Concurrency control when the client thinks for 30 seconds"
+subtitle: "CASS, a sharded key-value store for multi-agent workloads"
 author: "Vaibhav Desai, Amulya Penikalapati, Boru Chen  ·  CS6650, Fall 2026"
 ---
 
@@ -8,112 +8,111 @@ author: "Vaibhav Desai, Amulya Penikalapati, Boru Chen  ·  CS6650, Fall 2026"
 
 Why an agent holding state is not an ordinary client.
 
-## The problem
+## An agent holds state ten thousand times longer
 
-A normal client holds state for **microseconds**. An LLM agent holds it for
-as long as inference takes. We measured our own agent at a **175 ms median**,
-and a larger model or a longer prompt pushes that into seconds.
+<div class="stats">
+<div class="stat"><span class="n">~10 µs</span><span class="l">a normal OLTP client holds a record between read and write</span></div>
+<div class="stat accent"><span class="n">175 ms</span><span class="l">median for our own agent, measured over 101 real reasoning steps</span></div>
+</div>
 
 Two agents read the same key, both reason about it, and both write back. The
-second write silently destroys the first. This is the classic lost update, but
-the window is now thousands of times wider.
+second write silently destroys the first. That is the classic lost update, but
+the window is now four orders of magnitude wider.
 
-Our question: **does that change which concurrency control you should pick?**
-
-The textbook rule says use optimistic concurrency control when conflicts are
-rare. That rule quietly assumes one thing, that a retry is cheap, and for an
-agent it is not.
+**The textbook rule says use optimistic concurrency control while conflicts
+are rare.** That rule quietly assumes a retry is cheap. For an agent it is not.
 
 ## 2. What we built {.divider}
 
-A store with three concurrency strategies, and a way to measure what each one wastes.
+A store with three strategies, and a way to measure what each one throws away.
 
-## What we built
+## Three strategies, one store
 
 A sharded key-value store in Go. Three nodes, consistent hashing, a
-write-ahead log per node, and a concurrency strategy chosen at run time.
+write-ahead log per node, strategy chosen at run time.
 
-| strategy | how it behaves |
-|---|---|
-| `baseline` | no concurrency control at all |
-| `occ` | read a version, think, refuse the commit if the version moved |
-| `locking` | take a lease on the key before thinking, renew it while thinking |
+| strategy | how it behaves | what it risks |
+|---|---|---|
+| `baseline` | no concurrency control | lost updates |
+| `occ` | read a version, think, refuse the commit if it moved | discarded reasoning |
+| `locking` | take a lease on the key, renew it while thinking | waiting, and lease expiry |
 
-The workload is agents that **read, think, then write**. The think step is
-either a fixed sleep or a replay of 101 measured LLM calls, median 175 ms.
+Agents **read, think, then write**. The think step is a fixed sleep or a
+replay of 101 measured LLM calls.
 
-## How we measured it
+## What we measured, and how
 
-Two experiments and a network leg, run locally and on EC2.
+<div class="cols">
+<div>
 
-- **E1** think-time sweep: 6 think values x 3 strategies x 3 seeds
-- **E2** contention grid: 7 points, agents 5 to 50, keys 10 to 1000, 3 seeds
-- **Network leg** same-AZ VPC against loopback, to test whether the result is
-  an artefact of one machine
+- **E1** think-time sweep. 6 think values x 3 strategies x 3 seeds
+- **E2** contention grid. 7 points, 5 to 50 agents, 10 to 1000 keys, 3 seeds
+- **Network leg.** Same-AZ VPC against loopback, on EC2
 
-Under all three: a linearizability checker on **every completed run**, and a
-fault harness of 7 scenarios (agent crash, lost response, rogue renewer,
-storage restart) against both OCC and locking.
+Underneath all three, a linearizability checker on every completed run and a
+fault harness of 7 scenarios.
 
-Our headline metric is not throughput. It is **wasted reasoning time per
-committed write**: inference spent on attempts that never commit.
+</div>
+<div class="card accent">
+<h4>The metric</h4>
+<p><strong>Wasted reasoning time per committed write.</strong> Inference spent
+on attempts that never commit. Not throughput, not conflict rate, because a
+conflict that discards 30 seconds of thinking is not the same event as one
+that discards 200 microseconds.</p>
+</div>
+</div>
 
 ## 3. What we found {.divider}
 
 Wasted reasoning grows far faster than the conflicts that cause it.
 
-## The headline result
+## The cost per committed write explodes
 
-Wasted reasoning per commit, as the think step grows:
+<div class="stats">
+<div class="stat"><span class="n">3.2x</span><span class="l">more conflicts from think=100 ms to 5 s</span></div>
+<div class="stat accent"><span class="n">161x</span><span class="l">more reasoning discarded over the same range</span></div>
+</div>
 
-| think step | wasted per commit |
-|---|---|
-| 0 | 0.00 s |
-| 100 ms | 0.24 s |
-| LLM trace | 0.51 s |
-| 1 s | 4.98 s |
-| 5 s | 38.02 s |
-| 30 s | **251.67 s** |
+| think step | 0 | 100 ms | LLM trace | 1 s | 5 s | 30 s |
+|---|---|---|---|---|---|---|
+| wasted per commit | 0.00 s | 0.24 s | 0.51 s | 4.98 s | 38.02 s | **251.67 s** |
 
-At a 30-second think step, OCC burns over four minutes of inference for every
-write it successfully lands.
-
-The 1 s, 5 s and 30 s steps sit above our measured trace. They are a parameter
-sweep asking what happens when reasoning gets slower, not a claim about today.
+At a 5-second think step every committed write costs **38 seconds** of thrown-away
+reasoning, 7.6x the think time itself.
 
 ## The same result as a curve
 
-![Wasted reasoning seconds per committed write under OCC, rising across three orders of magnitude as the think step grows](docs/assets/wasted-deck.svg)
+![Wasted reasoning per committed write under OCC, log scale, rising across three orders of magnitude](docs/assets/wasted-deck.svg)
 
-Three seeds per point, log scale. The climb spans three orders of magnitude.
+<p class="note">OCC, three seeds per point, log scale. Baseline and locking record 0.00 s at every point drawn here.</p>
 
 ## Why it happens
-
-The usual defence of optimism is that conflicts are rare, so skipping lock
-overhead wins.
 
 > When OCC refuses a commit, the agent has to think again from scratch. The
 > retry does not cost a few microseconds. It costs the whole reasoning step.
 
-OCC pays for contention in units of **think time**. Locking pays in units of
-**lease wait**.
+<div class="cols">
+<div class="card"><h4>OCC pays in think time</h4><p>Every conflict discards an
+entire inference. Longer reasoning also widens the window a competing commit
+can land in, so conflicts get more frequent as they get more expensive.</p></div>
+<div class="card"><h4>Locking pays in lease wait</h4><p>Nothing is discarded.
+Agents queue instead. The cost is bounded by how long others hold the key, not
+by how long thinking takes.</p></div>
+</div>
 
-So the curve is not a fact about the protocol. It is a fact about how
-expensive one retry is, and that is a property of the work being protected.
+At think=0 OCC still records 69 conflicts but wastes **zero** time, because
+there is nothing to discard. The cost is not conflict. It is conflict
+multiplied by the value of what was in flight.
 
 ## Locking also won on throughput
 
 We expected locking to waste less and pay for it in speed. It did not.
 
-| think step | locking vs OCC |
-|---|---|
-| 0 | 1.87x faster |
-| 100 ms | 1.47x |
-| LLM trace | 1.28x |
-| 1 s | 1.17x |
-| 5 s | 1.14x |
+| think step | 0 | 100 ms | LLM trace | 1 s | 5 s |
+|---|---|---|---|---|---|
+| locking vs OCC | **1.87x** | 1.47x | 1.28x | 1.17x | 1.14x |
 
-Below the lease ceiling there is **no tradeoff to report**. Locking is better
+**Below the lease ceiling there is no tradeoff to report.** Locking is better
 on both axes at once, and no point in our data shows OCC ahead once measured
 at three seeds.
 
@@ -123,37 +122,39 @@ Past the lease ceiling every strategy fails, each in its own way.
 
 ## At 30 seconds, all three fail
 
-Our lease ceiling is 20 s, four times `LEASE_TTL_MS`. A 30-second think step
-does not fit inside it.
+<p class="kicker">Our lease ceiling is 20 s, four times <code>LEASE_TTL_MS</code>. A 30-second think step does not fit inside it.</p>
 
-| strategy | checker | commits | verdict |
-|---|---|---|---|
-| `baseline` | **FAIL** | 69 | fast, cheap, wrong |
-| `occ` | PASS | 65 to 68 | correct, and ruinous |
-| `locking` | PASS | **0** | correct, and does nothing |
+<div class="cols">
+<div class="card"><h4><code>baseline</code> &nbsp; 69 commits</h4><p>Full progress,
+nothing wasted, and <strong>wrong</strong>. The checker fails it on lost
+updates, by design.</p></div>
+<div class="card"><h4><code>occ</code> &nbsp; 65 to 68 commits</h4><p>Correct, and
+makes progress. Pays <strong>4.2 to 4.9 hours</strong> of inference per run to
+do it.</p></div>
+<div class="card accent"><h4><code>locking</code> &nbsp; 0 commits</h4><p>Correct,
+and does nothing at all. Every lease dies before the thinking finishes.</p></div>
+</div>
 
-`occ` burns 4.2 to 4.9 hours of inference per run. `locking` took 321 leases
-and renewed them **584,417 times** successfully, then attempted no commits at
-all, because every lease died before the thinking finished.
-
-This cell was run twice and both attempts agree. The checked attempt records
-295 leases, 540,912 renewals, zero commits and a checker pass.
-
-The ranking inverts, and the cause is the think step crossing the lease
-lifetime, not contention.
+That locking run took **321 leases** and renewed them **584,417 times**
+successfully, then attempted no commits whatever. The ranking inverts, and the
+cause is the think step crossing the lease lifetime, not contention.
 
 ## Correct, and useless
 
-The checked attempt of that run reports:
+<div class="stats">
+<div class="stat"><span class="n">0</span><span class="l">transactions committed</span></div>
+<div class="stat"><span class="n">96 min</span><span class="l">of reasoning discarded</span></div>
+<div class="stat accent"><span class="n">PASS</span><span class="l">linearizability checker verdict</span></div>
+</div>
 
-<div class="big">committed: 0 &nbsp; abandoned: 20 &nbsp; pass: true</div>
+<p class="note">All three figures come from the one attempt of this cell that the checker scored. The repeat agrees, at 0 commits and 105 minutes.</p>
 
 Nothing was written, so nothing could be written wrongly. The store is
 provably correct while completing no work at all.
 
-This is why we track abandonment as its own number. **A passing checker does
-not mean the system works.** It only means the system did not corrupt the work
-it did.
+**A passing checker does not mean the system works.** It only means the system
+did not corrupt the work it did. That is why we track abandonment as its own
+number.
 
 ## 5. What to trust {.divider}
 
@@ -161,55 +162,64 @@ Which numbers carry weight, and what we got wrong on the way.
 
 ## What we trust most
 
-Across the 7-point contention grid at three seeds:
+<div class="stats">
+<div class="stat"><span class="n">1.000</span><span class="l">locking commit success at all 7 contention points, with exactly zero conflicts</span></div>
+<div class="stat accent"><span class="n">9.9–42.9%</span><span class="l">OCC commit success across the same 7 points</span></div>
+</div>
 
-- `locking` recorded **exactly zero conflicts** and **exactly 1.000 commit
-  success** at every point. It never discards work. It waits.
-- `occ` completed between **9.9% and 42.9%** of the attempts it started.
+<div class="cols">
+<div>
 
-These need no error bar, because the commit target is fixed. Our throughput
-margins are the weaker half of the data, because three seeds show direction
-rather than size.
+**These need no error bar**, because the commit target is fixed. Our
+throughput margins are the weaker half of the data, since three seeds show
+direction rather than size.
 
-**Serialising also reduced variance.** Locking's throughput spread runs
-*inverse* to contention: 0.1% at the most contended point, 50.7% at the least.
-OCC stays at 6% to 19% everywhere, because it tracks a conflict rate, and
-rates are statistical.
+</div>
+<div>
+
+**Serialising also reduced variance.** Locking's spread runs *inverse* to
+contention, 0.1% at the most contended point and 50.7% at the least. OCC sits
+at 6–19% everywhere, because it tracks a rate.
+
+</div>
+</div>
 
 ## What went wrong
 
-Our recurring failure was components reporting success while being wrong.
-Nothing crashed.
+<p class="kicker">Our recurring failure was components reporting success while being wrong. Nothing crashed.</p>
 
-- Adding wasted time to our plotting tool exposed **three defects in the
-  aggregation**, each producing a plausible number instead of an error. The
-  worst scored a legitimate run as **0.000 commits/s** and averaged that zero
-  in, because a short-window guard fell through to a running sum.
-- We costed the 30-second locking run twice and were wrong both times, once 3x
-  low and once 2x high. A run that cannot commit is bounded by its duration,
-  not by its commit target, and its retry was guaranteed useless before it
-  started.
-- We predicted a contention crossover, wrote down what would falsify it, and
-  the test falsified it. Our key picker returns one hot key with probability
-  `hot_p`, so raising the key count diluted only the half that was never the
-  bottleneck.
-
-None of these crashed anything. We now cross-check the plots against the raw
-run records automatically, and every experiment carries its own provenance
-file.
+<div class="cols">
+<div class="card"><h4>Plots that lied</h4><p>Three defects in the aggregation,
+each producing a plausible number. The worst scored a real run as
+<strong>0.000 commits/s</strong> and averaged that zero in.</p></div>
+<div class="card"><h4>A cost model wrong twice</h4><p>Once 3x low, once 2x
+high. A run that cannot commit is bounded by its duration, not its commit
+target.</p></div>
+<div class="card"><h4>A prediction we killed</h4><p>We predicted a contention
+crossover, wrote the falsifier first, and the data refuted it. Raising keys
+diluted only the half that was never the bottleneck.</p></div>
+</div>
 
 ## Conclusion
 
 <div class="big">A retry does not cost microseconds. It costs a whole inference.</div>
 
-At a 5-second think step OCC throws away **38 seconds of reasoning for every
-write it lands**, while locking throws away none and commits **1.14x** faster.
-The textbook rule says optimism wins while conflicts stay rare. Here it stops
-paying long before they are common.
+<div class="cols">
+<div>
 
-**Locking is not a free win either.** Our lease ceiling is 20 s, so at a
-30-second think step no agent finishes inside one lease. Locking commits
-**nothing for 105 minutes**, and the checker still reports PASS.
+At think=5 s, OCC discards **38 seconds** of reasoning per committed write.
+Locking discards none and commits **1.14x** faster. Optimism stops paying long
+before conflicts become common.
+
+</div>
+<div>
+
+But locking only holds while an agent finishes inside one lease. Past our 20 s
+ceiling it commits **nothing for 96 minutes**, and the checker still says
+PASS.
+
+</div>
+</div>
 
 **Two things we would tell the next team.** Size the lease for your slowest
 inference, not your median one. And measure discarded reasoning directly,

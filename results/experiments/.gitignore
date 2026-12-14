@@ -1,0 +1,5 @@
+# Raw output of scripts/experiments/. Regenerate with scripts/experiments/sweep.sh.
+# The summary, checker and plot outputs, run configs and sentinels are kept.
+history-*.jsonl
+wal-*.jsonl
+*.log

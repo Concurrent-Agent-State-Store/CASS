@@ -1,0 +1,14 @@
+{
+  "name": "e1-think",
+  "repeats": 3,
+  "strategies": ["baseline", "occ", "locking"],
+  "base": {"agents": 20, "keys": 10, "hotKeyP": 0.5, "maxCommits": 200, "duration": "15m"},
+  "vary": [
+    {"id": "think-0", "think": "0s"},
+    {"id": "think-100ms", "think": "100ms"},
+    {"id": "think-1s", "think": "1s"},
+    {"id": "think-5s", "think": "5s"},
+    {"id": "think-30s", "think": "30s"},
+    {"id": "think-llm", "thinkFile": "results/llm/occ/think-times.json"}
+  ]
+}
